@@ -2,6 +2,7 @@
 const fineGroups={};
 const fineById={};
 function D(group,name,op,x,y,rx,ry,min=0,max=100,pair='',side=''){
+  if(op==='smooth'&&/纹|眼袋/.test(name))op='wrinkle';
   if(!fineGroups[group])fineGroups[group]=[];
   const id='f'+Object.keys(fineById).length;
   const d={id,group,name,op,x,y,rx,ry,min,max,pair,side};
@@ -46,8 +47,8 @@ const G2='皮肤调整';
 D(G2,'中性灰平整','smooth',0,0,1,1.2);
 D(G2,'中性灰立体','contrast',0,0,1,1.2);
 D(G2,'质感磨皮','textureSmooth',0,0,1,1.2);
-D(G2,'高低频磨皮（脸部）','textureSmooth',0,0,1,1.2);
-D(G2,'高低频磨皮（身体）','textureSmooth',0,2,1.4,1.4);
+D(G2,'高低频磨皮（脸部）','frequencySmooth',0,0,1,1.2);
+D(G2,'高低频磨皮（身体）','frequencySmooth',0,2,1.4,1.4);
 D(G2,'水润磨皮（脸部）','moisture',0,0,1,1.2);
 D(G2,'水润磨皮（身体）','moisture',0,2,1.4,1.4);
 D(G2,'锁骨增强','sharp',0,1.5,1,.4);
@@ -107,8 +108,8 @@ D(G6,'眼白净化','whiten',0,-.22,.9,.2);
 P(G6,'祛双眼皮贴','smooth',.42,-.39,.3,.15);
 D(G6,'眼镜祛反光','shine',0,-.25,1,.3);
 const G7='妆容调整';
-D(G7,'高光立体','bright',0,0,.7,1);
-D(G7,'阴影立体','contrast',0,.2,.8,.8);
+D(G7,'高光立体','highlight',0,0,.7,1);
+D(G7,'阴影立体','contour',0,.2,.8,.8);
 P(G7,'眉毛增强','dark',.42,-.43,.36,.13);
 P(G7,'眼妆增强','sharp',.42,-.25,.34,.19);
 D(G7,'唇妆增强','lipColor',0,.55,.45,.19);
@@ -116,15 +117,15 @@ D(G7,'饱和度','sat',0,0,1,1.2,-50,50);
 D(G7,'明度','bright',0,0,1,1.2,-50,50);
 D(G7,'立体度','contrast',0,0,1,1.2,-50,50);
 const G8='头发调整';
-D(G8,'发缝填充','dark',0,-1.15,.32,.45);
+D(G8,'发缝填充','partFill',0,-1.15,.32,.45);
 D(G8,'颅顶调整','moveY',0,-1.12,1,.55,-50,50);
 D(G8,'颅顶调整（头顶）','shrinkY',0,-1.2,.8,.4,-50,50);
 P(G8,'发量调整','shrinkX',1,-.2,.5,1,-50,50);
 D(G8,'发际线','moveY',0,-.85,.9,.3,-50,50);
-D(G8,'祛碎发','smooth',0,-.8,1.3,.7);
-D(G8,'头发柔顺','textureSmooth',0,-.65,1.3,1);
+D(G8,'祛碎发','flyaway',0,-.8,1.3,.7);
+D(G8,'头发柔顺','hairSmooth',0,-.65,1.3,1);
 D(G8,'头发光泽','shineAdd',0,-.65,1.3,1);
-D(G8,'祛白发','dark',0,-.65,1.3,1);
+D(G8,'祛白发','grayHair',0,-.65,1.3,1);
 D(G8,'发色统一','hairColor',0,-.65,1.3,1,-100,100);
 const G9='手部美化';
 D(G9,'手部中性灰','textureSmooth',-1,1.4,.5,.7);
@@ -195,11 +196,21 @@ function fineTone(c,b,op,value,protect={},match=null,weightAt=null){
   const bw=r-l,bh=bt-t,im=ctx.getImageData(l,t,bw,bh),d=im.data;
   let meanR=0,meanG=0,meanB=0,count=0;
   if(op==='hairColor'){
-    for(let n=0;n<d.length;n+=64){meanR+=d[n];meanG+=d[n+1];meanB+=d[n+2];count++}
+    for(let n=0;n<d.length;n+=64){
+      const x=l+(n/4)%bw,y=t+Math.floor(n/4/bw),weight=weightAt?weightAt(x,y,d[n],d[n+1],d[n+2]):1;
+      meanR+=d[n]*weight;meanG+=d[n+1]*weight;meanB+=d[n+2]*weight;count+=weight;
+    }
     if(count){meanR/=count;meanG/=count;meanB/=count}
   }
+  const skinOp=['smooth','wrinkle','textureSmooth','frequencySmooth','moisture','blemish','spots','redness'].includes(op);
+  const spotOp=['blemish','spots','redness'].includes(op);
+  const sigma=Math.max(2,Math.min(spotOp?24:64,Math.min(b.rx,b.ry)*(spotOp?.016:op==='wrinkle'?.08:.048)));
+  const bands=skinOp?skinBands(im,op==='wrinkle'?Math.max(3,Math.min(32,Math.max(b.rx,b.ry)*.20)):sigma,
+    spotOp?.22:op==='wrinkle'?.18:.40):null;
+  const hairSource=op==='flyaway'?new Uint8ClampedArray(d):null;
+  const hairBands=op==='hairSmooth'?skinBands(im,Math.max(2,Math.min(32,Math.min(b.rx,b.ry)*.025)),.35):null;
   let blur=null;
-  if(['smooth','texture','textureSmooth','moisture','blemish','spots','redness','sharp'].includes(op)){
+  if(['texture','sharp'].includes(op)){
     const tmp=document.createElement('canvas');tmp.width=bw;tmp.height=bh;const bc=tmp.getContext('2d',{willReadFrequently:true});
     bc.filter='blur('+Math.max(1,Math.min(b.rx,b.ry)*(['blemish','spots','redness'].includes(op)?.07:.035))+'px)';
     bc.drawImage(c,-l,-t);blur=bc.getImageData(0,0,bw,bh).data;
@@ -208,30 +219,68 @@ function fineTone(c,b,op,value,protect={},match=null,weightAt=null){
     const q=1-((l+x-b.x)/b.rx)**2-((t+y-b.y)/b.ry)**2;if(q<=0)continue;
     const red=d[n],green=d[n+1],blue=d[n+2],lum=.2126*red+.7152*green+.0722*blue;
     let f=q*q*value/100;
-    if(weightAt)f*=weightAt(l+x,t+y);
+    if(weightAt)f*=weightAt(l+x,t+y,red,green,blue);
     if(!f)continue;
     if(protect.hair&&lum<65)f*=Math.max(0,(lum-35)/30);
     if(protect.makeup)f*=1-Math.min(.9,Math.max(0,(Math.max(red,green,blue)-Math.min(red,green,blue)-35)/100));
     let a=red,g=green,bl=blue;
     const mix=(ar,ag,ab,k)=>{a+=(ar-a)*k;g+=(ag-g)*k;bl+=(ab-bl)*k};
-    if(blur){
-      if(op==='sharp'||op==='texture'){a+=(red-blur[n])*f*1.5;g+=(green-blur[n+1])*f*1.5;bl+=(blue-blur[n+2])*f*1.5}
-      else if(['blemish','spots','redness'].includes(op)){
-        const diff=Math.abs(lum-(.2126*blur[n]+.7152*blur[n+1]+.0722*blur[n+2]));
-        const redDiff=Math.max(0,(red-green)-(blur[n]-blur[n+1]));
-        const strength=Math.min(1,(op==='redness'?redDiff:op==='spots'?diff:diff+redDiff)/18);
-        mix(blur[n],blur[n+1],blur[n+2],Math.max(0,f)*strength);
-      }else{
-        const k=Math.max(0,f)*(op==='textureSmooth'?.75:1);
-        mix(blur[n],blur[n+1],blur[n+2],k);
-        if(op==='textureSmooth'){a+=(red-blur[n])*f*.35;g+=(green-blur[n+1])*f*.35;bl+=(blue-blur[n+2])*f*.35}
-        if(op==='moisture'){a+=f*8;g+=f*7;bl+=f*6}
+    if(hairBands){
+      const j=n,lo=hairBands.low,fi=hairBands.fine;
+      for(let k=0;k<3;k++){
+        const v=d[n+k]+Math.max(0,f)*((lo[j+k]-fi[j+k])*1.25+(fi[j+k]-d[n+k])*.18);
+        if(k===0)a=v;else if(k===1)g=v;else bl=v;
       }
     }
+    if(hairSource){
+      const step=Math.max(1,Math.min(4,Math.round(Math.min(b.rx,b.ry)*.0025)));
+      if(x>=step&&x<bw-step&&y>=step&&y<bh-step){
+        let best=0,pa=0,pb=0;
+        for(const [dx,dy] of [[step,0],[0,step],[step,step],[step,-step]]){
+          const aa=((y+dy)*bw+x+dx)*4,bb=((y-dy)*bw+x-dx)*4;
+          const la=skinLuma(hairSource,aa),lb=skinLuma(hairSource,bb);
+          const diff=Math.max(Math.min(la,lb)-lum,lum-Math.max(la,lb));
+          if(diff>best){best=diff;pa=aa;pb=bb}
+        }
+        const k=Math.max(0,f)*skinRamp(8,35,best)*.8;
+        if(k)for(let channel=0;channel<3;channel++){
+          const v=d[n+channel]+((hairSource[pa+channel]+hairSource[pb+channel])/2-d[n+channel])*k;
+          if(channel===0)a=v;else if(channel===1)g=v;else bl=v;
+        }
+      }
+    }
+    if(bands){
+      const isSpot=['blemish','spots','redness'].includes(op);
+      skinAdjustPixel(d,n,bands,n,isSpot?0:Math.max(0,f),isSpot?Math.max(0,f):0,op);
+      a=d[n];g=d[n+1];bl=d[n+2];
+      if(op==='moisture'){a+=f*5;g+=f*4;bl+=f*3}
+    }
+    if(blur){
+      a+=(red-blur[n])*f*1.5;g+=(green-blur[n+1])*f*1.5;bl+=(blue-blur[n+2])*f*1.5;
+    }
     if(op==='bright'){a+=f*35;g+=f*35;bl+=f*35}
+    if(op==='highlight'||op==='contour'){
+      const nx=(l+x-b.x)/b.rx,ny=(t+y-b.y)/b.ry;
+      const spot=(cx,cy,rx,ry)=>Math.exp(-(((nx-cx)/rx)**2+((ny-cy)/ry)**2)*2);
+      const region=op==='highlight'?Math.min(1,spot(0,-.62,.32,.26)+spot(0,0,.16,.48)+
+        spot(-.56,.02,.32,.21)+spot(.56,.02,.32,.21)+spot(0,.77,.32,.2)):
+        Math.min(1,spot(-.78,-.35,.28,.38)+spot(.78,-.35,.28,.38)+
+          spot(-.64,.43,.30,.28)+spot(.64,.43,.30,.28)+spot(-.25,.12,.12,.32)+spot(.25,.12,.12,.32));
+      const delta=f*region*(op==='highlight'?24:-20);
+      a+=delta;g+=delta;bl+=delta;
+    }
+    if(op==='partFill'){
+      const k=Math.max(0,f)*skinRamp(45,135,lum)*.65;
+      a+=(48-a)*k;g+=(36-g)*k;bl+=(29-bl)*k;
+    }
     if(op==='whiten'){const k=f*.35;a+=k*(240-a);g+=k*(240-g);bl+=k*(240-bl)+f*4}
     if(op==='shine'){const k=f*Math.max(0,lum-145)*.5;a-=k;g-=k;bl-=k}
-    if(op==='shineAdd'){const k=f*Math.max(0,lum-55)*.35;a+=k;g+=k;bl+=k}
+    if(op==='shineAdd'){const k=f*(8+Math.max(0,lum-35)*.32)*skinRamp(8,75,lum);a+=k;g+=k;bl+=k}
+    if(op==='grayHair'){
+      const chroma=Math.max(red,green,blue)-Math.min(red,green,blue);
+      const k=f*skinRamp(65,150,lum)*(1-skinRamp(20,75,chroma))*38;
+      a-=k;g-=k;bl-=k;
+    }
     if(op==='warm'){a+=f*14;g+=f*3;bl-=f*10}
     if(op==='tint'){a+=f*12;g-=f*8;bl+=f*10}
     if(op==='dark'){a-=f*28;g-=f*28;bl-=f*28}
@@ -266,14 +315,20 @@ renderImage=function(c,img,s,limit=0,raw=false){
   renderBeforeFine(c,img,s,limit,raw);if(raw)return;
   for(const [key,e] of Object.entries(s.fine||{})){
     if(!e.value)continue;const d=fineById[key.split(':')[1]];if(!d)continue;
-    const b=fineBounds(c,s,d,key,e);
+    const bodyBounds=portraitBodyBounds(c,s,d,key,e);
+    const bounds=bodyBounds===undefined?[fineBounds(c,s,d,key,e)]:bodyBounds;
+    for(const b of bounds){
     let match=null;
     if(d.op==='match'){
       if(!s.people||s.people.length<2||key.startsWith('0:'))continue;
       const ref=fineBounds(c,s,d,'0:'+d.id,s.fine?.['0:'+d.id]||{});
       match={target:sampleRegion(c,ref),source:sampleRegion(c,b)};
     }
-    if(fineOpsWarp.has(d.op))fineWarp(c,b,d.op,e.value);else fineTone(c,b,d.op,e.value,[G1,G2].includes(d.group)?s.fineProtect||{}:{},match,typeof aiFineWeight==='function'?aiFineWeight(s,d,c):null);
+    if(fineOpsWarp.has(d.op)){
+      const spec=Number.isFinite(e.x)?null:portraitWarpSpec(b,d,s,key,c.width,c.height);
+      if(spec)portraitWarp(c,spec,e.value);else fineWarp(c,b,d.op,e.value);
+    }else fineTone(c,b,d.op,e.value,[G1,G2].includes(d.group)?s.fineProtect||{}:{},match,typeof aiFineWeight==='function'?aiFineWeight(s,d,c):null);
+    }
   }
 };
 function safeFine(input){

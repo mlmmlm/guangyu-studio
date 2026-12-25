@@ -1,5 +1,5 @@
-const CACHE='luma-studio-v5';
-const FILES=['./','./index.html','./style.css','./app.js','./studio.js','./advanced.js','./portrait-detail.js','./ai-retouch.js','./assets/ai/vision.js','./sample.js','./assets/portrait.svg','./assets/icon.svg','./manifest.webmanifest'];
+const CACHE='luma-studio-v8';
+const FILES=['./','./index.html','./style.css','./skin-detail.js','./app.js','./studio.js','./advanced.js','./portrait-warp.js','./zoom-gestures.js','./portrait-detail.js','./ai-retouch.js','./assets/ai/vision.js','./sample.js','./assets/portrait.svg','./assets/icon.svg','./manifest.webmanifest'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)));self.skipWaiting()});
 self.addEventListener('activate',e=>{
   e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('luma-studio-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));

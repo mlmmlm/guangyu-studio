@@ -5,3 +5,5 @@ release/
 ios/
 android/
 .DS_Store
+outputs/*
+!outputs/.gitkeep

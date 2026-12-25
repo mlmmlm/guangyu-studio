@@ -48,3 +48,5 @@ dialog{color:var(--text);background:#222;border:1px solid #454545;border-radius:
 .fine-row input[type=range]{display:block;margin:6px 0}
 .fine-settings{padding:0 3px}
 .fine-region{border:1px solid #555}
+/* The preview owns touch gestures so two fingers zoom the image itself. */
+.canvas-wrap #canvasArea{touch-action:none;overscroll-behavior:contain}

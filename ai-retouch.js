@@ -1,6 +1,6 @@
 // Local inference using the bundled MediaPipe models.
 const aiCache=new WeakMap(), aiJobs=new WeakMap();
-let aiRuntime,aiFace,aiSegment,aiHair,aiStatus='未加载模型';
+let aiRuntime,aiFace,aiSegment,aiHair,aiHands,aiPose,aiBodyRuntime,aiStatus='未加载模型';
 const aiAsset=p=>new URL('./assets/ai/'+p,document.baseURI).href;
 const aiGeometry=s=>String(s.rotation||0)+'/'+(s.crop||'original');
 async function aiInit(){
@@ -25,6 +25,52 @@ async function aiInit(){
   })().catch(e=>{aiRuntime=null;throw e});
   return aiRuntime;
 }
+async function aiBodyInit(){
+  if(!aiBodyRuntime)aiBodyRuntime=(async()=>{
+    const files=await window.LumaVision.FilesetResolver.forVisionTasks(aiAsset('wasm'));
+    const v=window.LumaVision;
+    aiPose=await v.PoseLandmarker.createFromOptions(files,{
+      baseOptions:{modelAssetPath:aiAsset('pose_landmarker_lite.task'),delegate:'CPU'},runningMode:'IMAGE',numPoses:6
+    });
+    aiHands=await v.HandLandmarker.createFromOptions(files,{
+      baseOptions:{modelAssetPath:aiAsset('hand_landmarker.task'),delegate:'CPU'},runningMode:'IMAGE',numHands:8
+    });
+  })().catch(e=>{aiBodyRuntime=null;throw e});
+  return aiBodyRuntime;
+}
+function aiHandBox(points){
+  const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
+  const l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),b=Math.max(...ys);
+  return {x:(l+r)/2,y:(t+b)/2,rx:Math.max(.005,(r-l)/2),ry:Math.max(.005,(b-t)/2)};
+}
+function aiBodyRegions(input,faces){
+  const poses=aiPose.detect(input).landmarks||[];
+  const hands=aiHands.detect(input).landmarks||[];
+  const clean=p=>({x:aiClamp(p.x),y:aiClamp(p.y),v:Math.max(0,Math.min(1,p.visibility??1))});
+  const result=faces.map(()=>({pose:[],hands:[]}));
+  const nearest=(x,y,centers)=>centers.reduce((best,p,n)=>{
+    const dist=(p.x-x)**2+(p.y-y)**2;return dist<best.dist?{n,dist}:best;
+  },{n:-1,dist:Infinity});
+  for(const pose of poses){
+    const p=pose.map(clean),head=p[0];if(!head||head.v<.3||!faces.length)continue;
+    const match=nearest(head.x,head.y,faces.map(f=>f.face));
+    if(match.dist<.12)result[match.n].pose=p;
+  }
+  for(const hand of hands){
+    const points=hand.map(clean),box=aiHandBox(points),wrist=points[0];
+    if(!faces.length)continue;
+    let match=nearest(box.x,box.y,faces.map(f=>f.face));
+    let best=Infinity;
+    result.forEach((entry,n)=>{
+      for(const id of [15,16])if(entry.pose[id]?.v>.35){
+        const q=entry.pose[id],dist=(q.x-wrist.x)**2+(q.y-wrist.y)**2;
+        if(dist<best&&dist<.04){best=dist;match={n,dist}}
+      }
+    });
+    if(match.n>=0&&(best<Infinity||match.dist<.16))result[match.n].hands.push({points,box});
+  }
+  return result;
+}
 const aiClamp=v=>Math.max(0,Math.min(1,v));
 function aiBox(points,ids){
   const p=ids.map(n=>points[n]).filter(Boolean);
@@ -48,6 +94,13 @@ function aiFaceRegions(points){
     out[type]=aiSets[type].map(ids=>aiBox(points,ids)).filter(Boolean).sort((a,b)=>a.x-b.x);
   }
   out.outline=aiSets.outline.map(n=>({x:points[n].x,y:points[n].y}));
+  const polygon=ids=>ids.map(n=>points[n]).filter(Boolean).map(p=>({x:p.x,y:p.y}));
+  const eyeIds=[[33,246,161,160,159,158,157,173,133,155,154,153,145,144,163,7],
+    [263,466,388,387,386,385,384,398,362,382,381,380,374,373,390,249]];
+  const irisIds=[[468,469,470,471,472],[473,474,475,476,477]];
+  out.eyeOutlines=eyeIds.map(polygon);
+  out.irises=irisIds.map(ids=>aiBox(points,ids));
+
   out.lipOutline=[61,185,40,39,37,0,267,269,270,409,291,375,321,405,314,17,84,181,91,146].map(n=>({x:points[n].x,y:points[n].y}));
   out.mouth=[78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95].map(n=>({x:points[n].x,y:points[n].y}));
   return out;
@@ -85,10 +138,15 @@ async function aiAnalyze(i,force=false){
       }
       if(aiGeometry(i.settings)!==key)return;
       const regions=faces.map(aiFaceRegions);
-      aiCache.set(i,{key,w:mw,h:mh,labels});
       const s=i.settings;
       if(s.aiGeometry&&s.aiGeometry!==key)delete s.aiMaskStrokes;
       s.aiFaces=regions;
+      try{
+        await aiBodyInit();
+        if(aiGeometry(i.settings)!==key)return;
+        s.aiBody=aiBodyRegions(input,regions);
+      }catch(e){console.warn('Body landmarks unavailable:',e);delete s.aiBody}
+      aiCache.set(i,{key,w:mw,h:mh,labels});
       s.aiGeometry=key;
       // Preserve existing edits when the same geometry is analyzed again.
       if(!s.people?.length){
@@ -124,7 +182,10 @@ fineBounds=function(c,s,d,key,e){
   if(!f?.face)return aiOriginalBounds(c,s,d,key,e);
   let box=f.face;
   const name=d.name,side=name.endsWith('右')?1:0;
-  if(/眼|眼睛|眼白|眼镜/.test(name)||d.group===G6){
+  if(d.group===G6&&!d.side&&/红血丝|眼白|眼镜/.test(name)&&f.eyes?.length===2){
+    const [a,b]=f.eyes,l=Math.min(a.x-a.rx,b.x-b.rx),r=Math.max(a.x+a.rx,b.x+b.rx);
+    box={x:(l+r)/2,y:(a.y+b.y)/2,rx:(r-l)/2,ry:Math.max(a.ry,b.ry)*1.4};
+  }else if(/眼|眼睛|眼白|眼镜/.test(name)||d.group===G6){
     box=f.eyes[side]||box;
     if(/眼周|眼袋|黑眼圈/.test(name))box={...box,y:box.y+box.ry*.8,rx:box.rx*1.25,ry:box.ry*1.4};
   }else if(/眉/.test(name)){box=f.brows[side]||box}
@@ -166,8 +227,6 @@ function aiApply(c,s){
   if(!seg||seg.key!==aiGeometry(s))return;
   const ctx=c.getContext('2d',{willReadFrequently:true}),w=c.width,h=c.height;
   const im=ctx.getImageData(0,0,w,h),d=im.data;
-  const src=(a.smooth||a.acne)?new Uint8ClampedArray(d):null;
-  const step=Math.max(1,Math.round(Math.min(w,h)*.0025));
   const lips=(s.aiFaces||[]).map(f=>f.lips).filter(Boolean);
   const eyes=(s.aiFaces||[]).flatMap(f=>[...(f.eyes||[]),...(f.brows||[])]);
   function inBox(x,y,b,scale=1){return ((x-b.x)/(b.rx*scale))**2+((y-b.y)/(b.ry*scale))**2<1}
@@ -179,6 +238,17 @@ function aiApply(c,s){
     }
     return inside;
   }
+  if(a.smooth||a.acne){
+    const faces=s.aiFaces||[];
+    const faceWidth=faces[0]?.face?.rx*2*w||w*.35;
+    skinRetouchImageData(im,(a.smooth||0)/100,(a.acne||0)/100,(x,y)=>{
+      const mx=Math.min(seg.w-1,Math.floor(x*seg.w/w)),my=Math.min(seg.h-1,Math.floor(y*seg.h/h));
+      const label=seg.labels[my*seg.w+mx];
+      if(label!==2&&label!==3)return 0;
+      if(label===3&&(lips.some(z=>inBox(x/w,y/h,z,1.3))||eyes.some(z=>inBox(x/w,y/h,z,1.5))))return 0;
+      return 1;
+    },faceWidth);
+  }
   for(let y=0,n=0;y<h;y++)for(let x=0;x<w;x++,n+=4){
     const mx=Math.min(seg.w-1,Math.floor(x*seg.w/w)),my=Math.min(seg.h-1,Math.floor(y*seg.h/h));
     const label=seg.labels[my*seg.w+mx];
@@ -188,17 +258,6 @@ function aiApply(c,s){
       const nx=x/w,ny=y/h;
       const protectedArea=label===3&&(lips.some(z=>inBox(nx,ny,z,1.15))||eyes.some(z=>inBox(nx,ny,z,1.35)));
       if(!protectedArea){
-        if(src){
-          let ar=0,ag=0,ab=0,count=0;
-          for(const [dx,dy] of [[-step,0],[step,0],[0,-step],[0,step],[-step,-step],[step,step]]){
-            const xx=Math.max(0,Math.min(w-1,x+dx)),yy=Math.max(0,Math.min(h-1,y+dy)),k=(yy*w+xx)*4;
-            ar+=src[k];ag+=src[k+1];ab+=src[k+2];count++;
-          }
-          ar/=count;ag/=count;ab/=count;
-          const diff=Math.abs((r+g+b-ar-ag-ab)/3),red=Math.max(0,(r-g)-(ar-ag));
-          const k=Math.min(.85,(a.smooth||0)/100*.65+(a.acne||0)/100*Math.min(1,(diff+red)/20)*.65);
-          r+=(ar-r)*k;g+=(ag-g)*k;b+=(ab-b)*k;
-        }
         const t=(a.tone||0)*.35;r+=t;g+=t;b+=t;
       }
     }
@@ -258,11 +317,19 @@ aiAnalyze=async function(i,force=false){
 const safeBeforeAI=safeSettings;
 safeSettings=function(s){
   const out=safeBeforeAI(s);out.aiAdjust=safeAIAdjust(s?.aiAdjust);
+  if(Array.isArray(s?.aiBody))out.aiBody=s.aiBody.slice(0,12).map(entry=>{
+    const point=p=>({x:aiClamp(Number(p.x)||0),y:aiClamp(Number(p.y)||0),v:aiClamp(Number(p.v)||0)});
+    return {pose:(entry.pose||[]).slice(0,33).map(point),hands:(entry.hands||[]).slice(0,4).map(hand=>{
+      const points=(hand.points||[]).slice(0,21).map(point);
+      return points.length?{points,box:aiHandBox(points)}:null;
+    }).filter(Boolean)};
+  });
   if(Array.isArray(s?.aiFaces))out.aiFaces=s.aiFaces.slice(0,12).filter(f=>f?.face).map(f=>{
     const box=b=>b&&[b.x,b.y,b.rx,b.ry].every(Number.isFinite)?{x:aiClamp(b.x),y:aiClamp(b.y),rx:Math.max(.004,Math.min(1,b.rx)),ry:Math.max(.004,Math.min(1,b.ry))}:null;
     const poly=p=>Array.isArray(p)?p.slice(0,50).filter(v=>Number.isFinite(v?.x)&&Number.isFinite(v?.y)).map(v=>({x:aiClamp(v.x),y:aiClamp(v.y)})):undefined;
     return {face:box(f.face),jaw:box(f.jaw),nose:box(f.nose),lips:box(f.lips),lipOutline:poly(f.lipOutline),mouth:poly(f.mouth),
-      eyes:(f.eyes||[]).slice(0,2).map(box),brows:(f.brows||[]).slice(0,2).map(box),cheeks:(f.cheeks||[]).slice(0,2).map(box)};
+      eyes:(f.eyes||[]).slice(0,2).map(box),brows:(f.brows||[]).slice(0,2).map(box),cheeks:(f.cheeks||[]).slice(0,2).map(box),
+      eyeOutlines:(f.eyeOutlines||[]).slice(0,2).map(poly),irises:(f.irises||[]).slice(0,2).map(box)};
   });
   if(typeof s?.aiGeometry==='string')out.aiGeometry=s.aiGeometry;
   if(Array.isArray(s?.aiMaskStrokes))out.aiMaskStrokes=s.aiMaskStrokes.slice(0,2000).filter(p=>
@@ -359,17 +426,73 @@ function aiMaskOverlay(){
   }
   sc.putImageData(im,0,0);c.getContext('2d').drawImage(small,0,0,c.width,c.height);
 }
+function aiPolyWeight(poly,x,y,w,h,feather=2){
+  if(!poly||poly.length<3)return 0;
+  let inside=false,dist=Infinity;
+  for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+    const a=poly[i],b=poly[j];
+    if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)inside=!inside;
+    const ax=(a.x-x)*w,ay=(a.y-y)*h,bx=(b.x-x)*w,by=(b.y-y)*h;
+    const dx=bx-ax,dy=by-ay,t=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(dx*dx+dy*dy||1)));
+    dist=Math.min(dist,Math.hypot(ax+t*dx,ay+t*dy));
+  }
+  return skinRamp(-feather,feather,inside?dist:-dist);
+}
 function aiFineWeight(s,d,c){
   const seg=aiEditedSegment(s);
-  if(!seg||seg.key!==aiGeometry(s)||![G1,G2,G8].includes(d.group))return null;
-  const allowed=d.group===G8?[1]:/胡须|体毛/.test(d.name)?[1,2,3]:
-    /眼|唇|鼻孔/.test(d.name)?[2,3,5]:[2,3];
-  return (x,y)=>{
+  if(!seg||seg.key!==aiGeometry(s)||![G1,G2,G5,G6,G7,G8,G9,G10].includes(d.group))return null;
+  const protectSkin=[G1,G2].includes(d.group)&&
+    ['smooth','wrinkle','textureSmooth','frequencySmooth','moisture','blemish','spots','redness'].includes(d.op)&&
+    !/眼|唇|鼻孔/.test(d.name);
+  const features=protectSkin?(s.aiFaces||[]).flatMap(f=>[...(f.eyes||[]),...(f.brows||[]),f.lips].filter(Boolean)):[];
+  const allowed=d.group===G8?(d.op==='flyaway'?[0,1,5]:d.op==='partFill'?[1,3,5]:[1]):[G9,G10].includes(d.group)?[2,3]:d.group===G7&&/眉/.test(d.name)?[1,2,3,5]:[G5,G6].includes(d.group)?[2,3,5]:
+    /胡须|体毛/.test(d.name)?[1,2,3]:/眼|唇|鼻孔/.test(d.name)?[2,3,5]:[2,3];
+  return (x,y,r=128,g=128,b=128)=>{
+    const nx=x/c.width,ny=y/c.height;
     const xx=Math.max(0,Math.min(seg.w-1,(x+.5)*seg.w/c.width-.5));
     const yy=Math.max(0,Math.min(seg.h-1,(y+.5)*seg.h/c.height-.5));
     const x0=Math.floor(xx),y0=Math.floor(yy),x1=Math.min(seg.w-1,x0+1),y1=Math.min(seg.h-1,y0+1);
     const tx=xx-x0,ty=yy-y0,has=(a,b)=>allowed.includes(seg.labels[b*seg.w+a])?1:0;
-    return (has(x0,y0)*(1-tx)+has(x1,y0)*tx)*(1-ty)+(has(x0,y1)*(1-tx)+has(x1,y1)*tx)*ty;
+    let weight=(has(x0,y0)*(1-tx)+has(x1,y0)*tx)*(1-ty)+(has(x0,y1)*(1-tx)+has(x1,y1)*tx)*ty;
+    for(const f of features){
+      const dist=((nx-f.x)/f.rx)**2+((ny-f.y)/f.ry)**2;
+      weight*=skinRamp(1.5,3.5,dist);
+    }
+    if(d.group===G8&&['flyaway','partFill'].includes(d.op)){
+      const ix=Math.round(xx),iy=Math.round(yy),rad=Math.max(2,Math.round(seg.w*.012));
+      let near=false;
+      for(let a=-rad;a<=rad&&!near;a+=rad)for(let b=-rad;b<=rad;b+=rad){
+        const px=ix+a,py=iy+b;
+        if(px>=0&&px<seg.w&&py>=0&&py<seg.h&&seg.labels[py*seg.w+px]===1){near=true;break}
+      }
+      if(!near)weight=0;
+    }
+    const faces=s.aiFaces||[];
+    if(d.group===G6&&/亮眼|红血丝|眼白/.test(d.name)){
+      let eye=0,iris=0;
+      for(const f of faces){
+        for(const p of f.eyeOutlines||[])eye=Math.max(eye,aiPolyWeight(p,nx,ny,c.width,c.height));
+        for(const z of f.irises||[])if(z){
+          const rad=Math.sqrt(((nx-z.x)/z.rx)**2+((ny-z.y)/z.ry)**2);
+          iris=Math.max(iris,1-skinRamp(.82,1.18,rad));
+        }
+      }
+      if(eye>0||iris>0)weight*=/亮眼/.test(d.name)?iris*eye:eye*(1-iris);
+      else if(faces.some(f=>f.eyeOutlines?.length))weight=0;
+    }
+    if((d.group===G7&&/唇妆/.test(d.name))||(d.group===G5&&/牙齿/.test(d.name))){
+      let region=0;
+      for(const f of faces){
+        if(d.group===G5)region=Math.max(region,aiPolyWeight(f.mouth,nx,ny,c.width,c.height));
+        else region=Math.max(region,aiPolyWeight(f.lipOutline,nx,ny,c.width,c.height)*(1-aiPolyWeight(f.mouth,nx,ny,c.width,c.height)));
+      }
+      if(faces.some(f=>f.lipOutline))weight*=region;
+      if(d.group===G5){
+        const lum=.2126*r+.7152*g+.0722*b,chroma=Math.max(r,g,b)-Math.min(r,g,b);
+        weight*=skinRamp(65,135,lum)*(1-skinRamp(28,70,chroma));
+      }
+    }
+    return weight;
   };
 }
 const previewBeforeAIOverlay=renderPreview;

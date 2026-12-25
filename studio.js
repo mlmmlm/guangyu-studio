@@ -219,7 +219,7 @@ updateButtons=function(){
 };
 document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{
   const key=b.dataset.tool;
-  if(key==='fit'){zoom='fit';$('zoom').value='fit';fitCanvas();return}
+  if(key==='fit'){zoom='fit';$('zoom').value='fit';fitCanvas();schedule();return}
   if(key==='guide'){guide=!guide;updateGuides();updateButtons();return}
   if(key==='crop'){setRail('crop');return}
   tool=key;mode='edit';cloneSource=null;updateButtons();schedule();

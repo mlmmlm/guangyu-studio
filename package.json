@@ -27,7 +27,7 @@
   "build": {
     "appId": "studio.luma.editor",
     "productName": "光屿修图",
-    "files": ["index.html", "style.css", "app.js", "studio.js", "advanced.js", "portrait-detail.js", "ai-retouch.js", "sample.js", "assets/**", "desktop/main.cjs", "desktop/serve.cjs", "manifest.webmanifest", "sw.js", "package.json"],
+    "files": ["index.html", "style.css", "skin-detail.js", "app.js", "studio.js", "advanced.js", "portrait-warp.js", "zoom-gestures.js", "portrait-detail.js", "ai-retouch.js", "sample.js", "assets/**", "desktop/main.cjs", "desktop/serve.cjs", "manifest.webmanifest", "sw.js", "package.json"],
     "mac": {"target": "dmg"},
     "win": {"target": "nsis"}
   }

@@ -99,15 +99,34 @@ function renderImage(target,img,s,limit=0,raw=false){
   target.width=w;target.height=h;const ctx=target.getContext('2d',{willReadFrequently:true});ctx.drawImage(base,0,0,w,h);
   if(raw)return;
   heal(ctx,w,h,s.spots);
-  const data=ctx.getImageData(0,0,w,h),d=data.data;let blur=null;
-  if(s.smooth){const b=document.createElement('canvas');b.width=w;b.height=h;const bc=b.getContext('2d');bc.filter='blur('+Math.max(2,w*.009)+'px)';bc.drawImage(target,0,0);blur=bc.getImageData(0,0,w,h).data}
+  const data=ctx.getImageData(0,0,w,h),d=data.data;
+  if(s.smooth){
+    const features=(s.aiFaces||[]).flatMap(f=>[...(f.eyes||[]),...(f.brows||[]),f.lips].filter(Boolean));
+    const faceWidth=s.aiFaces?.[0]?.face?.rx*2*w||w*.35;
+    const segment=typeof aiEditedSegment==='function'?aiEditedSegment(s):null;
+    const skinSegment=segment&&typeof aiGeometry==='function'&&segment.key===aiGeometry(s)?segment:null;
+    skinRetouchImageData(data,s.smooth/100,0,(x,y)=>{
+      const nx=x/w,ny=y/h,dx=(nx-s.cx)/.23,dy=(ny-s.cy)/.27;
+      let weight=Math.max(0,1-dx*dx-dy*dy);
+      if(skinSegment){
+        const mx=Math.min(skinSegment.w-1,Math.floor(nx*skinSegment.w));
+        const my=Math.min(skinSegment.h-1,Math.floor(ny*skinSegment.h));
+        const label=skinSegment.labels[my*skinSegment.w+mx];
+        if(label!==2&&label!==3)return 0;
+      }
+      for(const f of features){
+        const dist=((nx-f.x)/f.rx)**2+((ny-f.y)/f.ry)**2;
+        weight*=skinRamp(1.2,2.6,dist);
+      }
+      return weight;
+    },faceWidth);
+  }
   const bright=s.brightness*1.5,contrast=259*(s.contrast*1.7+255)/(255*(259-s.contrast*1.7));
   const sat=1+s.saturation/100+s.vivid/130,fade=s.fade/100*.22,warm=s.warmth*.48,tint=s.tint*.35;
   const channels=hues.map(([key,,h])=>({h,hue:s[key+'Hue'],sat:s[key+'Sat'],lum:s[key+'Lum']})).filter(c=>c.hue||c.sat||c.lum);
   for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i+=4){
     const dx=(x/w-s.cx)/.23,dy=(y/h-s.cy)/.27,mask=Math.max(0,1-dx*dx-dy*dy);
     let r=d[i],g=d[i+1],b=d[i+2];
-    if(blur){const a=mask*s.smooth/100*.8;r+=(blur[i]-r)*a;g+=(blur[i+1]-g)*a;b+=(blur[i+2]-b)*a}
     if(channels.length){const rgb=adjustHue(r,g,b,channels);r=rgb[0];g=rgb[1];b=rgb[2]}
     const lum=(r+g+b)/3, tone=s.shadows*.45*Math.max(0,1-lum/150)+s.highlights*.45*Math.max(0,(lum-100)/155),glow=mask*s.glow*.28;
     r=(r-128)*contrast+128+bright+warm+tint+tone+glow;
@@ -121,10 +140,17 @@ function renderImage(target,img,s,limit=0,raw=false){
   ctx.putImageData(data,0,0);
 }
 function schedule(){if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;renderPreview()})}}
+function previewLimit(img){
+  if(zoom==='fit')return 1400;
+  const w=img.naturalWidth,h=img.naturalHeight,long=Math.max(w,h);
+  // Higher zoom requests more source pixels, with a memory limit for large photos.
+  return Math.max(1,Math.round(Math.min(long,long*Number(zoom),long*Math.sqrt(24000000/(w*h)))));
+}
 function renderPreview(){
-  const i=current();if(!i)return;const canvas=$('canvas');renderImage(canvas,i.img,i.settings,1400,mode==='original');
+  const i=current();if(!i)return;const canvas=$('canvas'),limit=previewLimit(i.img);
+  renderImage(canvas,i.img,i.settings,limit,mode==='original');
   if(mode==='split'){
-    const raw=document.createElement('canvas');renderImage(raw,i.img,i.settings,1400,true);
+    const raw=document.createElement('canvas');renderImage(raw,i.img,i.settings,limit,true);
     const ctx=canvas.getContext('2d');ctx.drawImage(raw,0,0,raw.width/2,raw.height,0,0,raw.width/2,raw.height);
     ctx.fillStyle='#fff';ctx.fillRect(canvas.width/2-1,0,2,canvas.height);
   }
@@ -319,9 +345,17 @@ $('undo').onclick=undo;$('redo').onclick=redo;
 $('reset').onclick=()=>{const i=current();if(!i)return;snapshot();i.settings=defaults();clearPreset(i);mode='edit';tool='none';refresh();toast('已重置当前照片')};
 $('compare').onclick=()=>{mode=mode==='original'?'edit':'original';schedule();updateButtons()};
 $('split').onclick=()=>{mode=mode==='split'?'edit':'split';schedule();updateButtons()};
-$('zoom').onchange=e=>{zoom=e.target.value;fitCanvas()};
+$('zoom').onchange=e=>{zoom=e.target.value;fitCanvas();schedule()};
 const zoomSteps=['fit','0.5','1','2'];
-function stepZoom(n){let index=zoomSteps.indexOf(zoom);if(index<0)index=0;zoom=zoomSteps[Math.max(0,Math.min(zoomSteps.length-1,index+n))];$('zoom').value=zoom;fitCanvas()}
+function stepZoom(n){
+  const index=zoomSteps.indexOf(zoom);
+  if(index>=0)zoom=zoomSteps[Math.max(0,Math.min(zoomSteps.length-1,index+n))];
+  else{
+    const value=Number(zoom),steps=['0.5','1','2'];
+    zoom=n>0?(steps.find(v=>Number(v)>value)||'2'):(steps.reverse().find(v=>Number(v)<value)||'fit');
+  }
+  $('zoom').value=zoom;fitCanvas();schedule();
+}
 $('zoomIn').onclick=()=>stepZoom(1);$('zoomOut').onclick=()=>stepZoom(-1);
 new ResizeObserver(()=>fitCanvas()).observe($('canvasArea'));
 $('selectAll').onclick=()=>{if(selected.size===items.length)selected.clear();else selected=new Set(items.map((_,n)=>n));renderFilm();updateButtons()};
