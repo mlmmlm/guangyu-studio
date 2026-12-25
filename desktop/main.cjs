@@ -1,6 +1,9 @@
 const {app,BrowserWindow,shell,dialog,ipcMain}=require('electron');
 const {startServer}=require('./serve.cjs');
-let server;
+let server,quitRequested=false;
+// macOS keeps running after the last window closes. Resume a pending Cmd+Q
+// after the asynchronous project save, including when Quit was clicked twice.
+app.on('before-quit',()=>{quitRequested=true});
 function openEditor(){
   const win=new BrowserWindow({width:1440,height:900,minWidth:760,minHeight:560,
     ...(process.platform==='darwin'?{titleBarStyle:'hiddenInset',trafficLightPosition:{x:10,y:14}}:{}),
@@ -20,16 +23,20 @@ function openEditor(){
   ipcMain.handle('capture-folder',choose);ipcMain.on('capture-stop',cancel);
   win.webContents.on('will-navigate',e=>e.preventDefault());
   win.webContents.on('did-start-navigation',()=>{stop(0);stop(1)});
-  let closing=false;
+  let saving=false,allowClose=false;
   win.on('close',async event=>{
-    if(closing||win.webContents.isDestroyed()||win.webContents.isCrashed())return;
-    event.preventDefault();closing=true;
+    if(allowClose||win.webContents.isDestroyed()||win.webContents.isCrashed())return;
+    event.preventDefault();
+    if(saving)return;
+    saving=true;
     const saved=await win.webContents.executeJavaScript('typeof saveNow==="function"?saveNow():true').catch(()=>false);
     if(!saved&&saved!==undefined){
       const answer=await dialog.showMessageBox(win,{type:'warning',message:'项目未能保存',buttons:['返回编辑','仍然关闭'],cancelId:0});
-      if(!answer.response){closing=false;return}
+      if(!answer.response){saving=false;quitRequested=false;return}
     }
-    win.close();
+    allowClose=true;
+    if(quitRequested)app.quit();
+    else win.close();
   });
   win.on('closed',()=>{stop(0);stop(1);ipcMain.removeHandler('capture-folder');ipcMain.off('capture-stop',cancel)});
   win.loadURL('http://127.0.0.1:'+server.address().port+(process.platform==='darwin'?'/?mac=1':'/'));
