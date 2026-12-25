@@ -1,0 +1,10 @@
+{
+  "name": "光屿修图工作台",
+  "short_name": "光屿",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#16151d",
+  "theme_color": "#16151d",
+  "icons": [{"src":"./assets/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]
+}
