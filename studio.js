@@ -233,7 +233,12 @@ const oldFit=fitCanvas;
 fitCanvas=function(){oldFit();updateGuides()};
 $('canvasArea').addEventListener('scroll',updateGuides);
 const canvasEl=$('canvas');
-function point(e){const r=canvasEl.getBoundingClientRect();return {x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}
+function point(e){
+  const r=canvasEl.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+  const input=current()?.settings.develop;
+  if(input&&mode!=='original')return Develop.projectPoint(canvasEl.width,canvasEl.height,x,y,input);
+  return {x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y))};
+}
 canvasEl.onclick=null;
 canvasEl.style.touchAction='none';
 canvasEl.addEventListener('pointerdown',e=>{
@@ -252,7 +257,7 @@ canvasEl.addEventListener('pointerdown',e=>{
   snapshot();
   if(tool==='zone'){const z=zone(i,zoneKey,true);Object.assign(z,p);clearPreset(i);tool='none';renderPanel()}
   else if(tool==='local'){i.settings.cx=p.x;i.settings.cy=p.y;clearPreset(i);tool='none'}
-  else if(tool==='spot')i.settings.spots.push({...p,r:brush/100});
+  else if(tool==='spot')i.settings.spots.push({...p,r:brush/100,hardness:spotHardness});
   else if(tool==='clone')i.settings.spots.push({...p,r:brush/100,sx:cloneSource.x,sy:cloneSource.y});
   mode='edit';schedule();updateButtons();
 });

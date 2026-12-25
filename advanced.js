@@ -167,16 +167,30 @@ updateButtons=function(){
   if(['maskBrush','maskErase'].includes(tool)){$('brushControl').hidden=false;$('modeBadge').textContent=tool==='maskErase'?'蒙版擦除':'蒙版画笔'}
   if(tool==='maskPlace')$('modeBadge').textContent='蒙版定位';
 };
-function curvePanel(parent){
+function curvePanel(parent,settings=()=>current()?.settings){
   const d=document.createElement('details');d.className='feature-card';d.open=true;
   const title=document.createElement('summary');title.textContent='色调曲线';d.append(title);
   const body=document.createElement('div');body.className='feature-body';d.append(body);parent.prepend(d);
   toolButtons(body,curveChannels.map(ch=>[({rgb:'复合',red:'红',green:'绿',blue:'蓝'})[ch],()=>{curveChannel=ch;renderPanel()},curveChannel===ch]));
-  const c=document.createElement('canvas');c.width=256;c.height=190;c.className='curve-chart';body.append(c);
+  const c=document.createElement('canvas');c.width=256;c.height=256;c.className='curve-chart';body.append(c);
   const ctx=c.getContext('2d');
-  const points=()=>current()?.settings.curves?.[curveChannel]||linearCurve();
+  const points=()=>settings()?.curves?.[curveChannel]||linearCurve();
   function draw(){
-    ctx.fillStyle='#202020';ctx.fillRect(0,0,c.width,c.height);ctx.strokeStyle='#444';ctx.lineWidth=1;
+    ctx.fillStyle='#202020';ctx.fillRect(0,0,c.width,c.height);
+    const source=$('canvas');
+    if(current()&&source.width&&source.height){
+      const tmp=document.createElement('canvas');tmp.width=96;tmp.height=64;
+      const tx=tmp.getContext('2d',{willReadFrequently:true});tx.drawImage(source,0,0,96,64);
+      const pixels=tx.getImageData(0,0,96,64).data,bins=new Array(64).fill(0);
+      for(let k=0;k<pixels.length;k+=4){
+        const l=curveChannel==='red'?pixels[k]:curveChannel==='green'?pixels[k+1]:curveChannel==='blue'?pixels[k+2]:.2126*pixels[k]+.7152*pixels[k+1]+.0722*pixels[k+2];
+        bins[Math.min(63,Math.floor(l/4))]++;
+      }
+      const max=Math.max(...bins,1);ctx.fillStyle='#ffffff20';ctx.beginPath();ctx.moveTo(0,c.height);
+      bins.forEach((v,n)=>ctx.lineTo(n*c.width/63,c.height-Math.sqrt(v/max)*(c.height-4)));
+      ctx.lineTo(c.width,c.height);ctx.closePath();ctx.fill();
+    }
+    ctx.strokeStyle='#444';ctx.lineWidth=1;
     for(let n=1;n<4;n++){ctx.beginPath();ctx.moveTo(n*c.width/4,0);ctx.lineTo(n*c.width/4,c.height);ctx.moveTo(0,n*c.height/4);ctx.lineTo(c.width,n*c.height/4);ctx.stroke()}
     ctx.strokeStyle='#777';ctx.beginPath();ctx.moveTo(0,c.height);ctx.lineTo(c.width,0);ctx.stroke();
     ctx.strokeStyle=({rgb:'#eee',red:'#ff6b6b',green:'#7fe092',blue:'#78a9ff'})[curveChannel];ctx.lineWidth=2;ctx.beginPath();
@@ -184,7 +198,7 @@ function curvePanel(parent){
     for(const [x,y] of points()){ctx.beginPath();ctx.arc(x*c.width,(1-y)*c.height,4,0,Math.PI*2);ctx.fillStyle='#eee';ctx.fill()}
   }
   function pos(e){const r=c.getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,1-(e.clientY-r.top)/r.height))]}
-  function writable(){const i=current();if(!i)return null;if(!i.settings.curves)i.settings.curves={};if(!i.settings.curves[curveChannel])i.settings.curves[curveChannel]=linearCurve();return i.settings.curves[curveChannel]}
+  function writable(){const i=current();if(!i)return null;if(!settings().curves)settings().curves={};if(!settings().curves[curveChannel])settings().curves[curveChannel]=linearCurve();return settings().curves[curveChannel]}
   c.onpointerdown=e=>{
     if(!current())return;const [x,y]=pos(e);snapshot();clearPreset(current());const p=writable();
     let n=p.findIndex(([a,b])=>Math.hypot(a-x,b-y)<.07);
@@ -197,7 +211,7 @@ function curvePanel(parent){
   };
   c.onpointerup=c.onpointercancel=()=>curveDrag=null;
   c.ondblclick=e=>{const p=writable();if(!p)return;const [x,y]=pos(e),n=p.findIndex(([a,b])=>Math.hypot(a-x,b-y)<.07);if(n>0&&n<p.length-1){snapshot();p.splice(n,1);draw();schedule()}};
-  button(body,'重置此曲线',()=>{if(!current())return;snapshot();if(current().settings.curves)delete current().settings.curves[curveChannel];draw();schedule()});
+  button(body,'重置此曲线',()=>{if(!current())return;snapshot();if(settings().curves)delete settings().curves[curveChannel];draw();schedule()});
   sectionNote(body,'点击曲线区域添加控制点，拖动调整，双击中间控制点删除。');draw();
 }
 let photoFilter='all',photoSort='order';
@@ -286,7 +300,7 @@ function safeSettings(s){
     out.personIndex=Math.max(0,Math.min(out.people.length-1,Math.floor(Number(s.personIndex)||0)));
     if(out.people.length)out.people[out.personIndex].zones=out.zones;
   }
-  out.spots=Array.isArray(s?.spots)?s.spots.slice(0,100).filter(p=>p&&typeof p==='object').map(p=>({x:unit(p.x,.5),y:unit(p.y,.5),r:Math.max(.01,Math.min(.15,Number(p.r)||.02)),...(Number.isFinite(p.sx)&&Number.isFinite(p.sy)?{sx:unit(p.sx,.5),sy:unit(p.sy,.5)}:{})})):[];
+  out.spots=Array.isArray(s?.spots)?s.spots.slice(0,100).filter(p=>p&&typeof p==='object').map(p=>({x:unit(p.x,.5),y:unit(p.y,.5),r:Math.max(.01,Math.min(.15,Number(p.r)||.02)),...(Number.isFinite(p.hardness)?{hardness:Math.max(0,Math.min(100,p.hardness))}:{}),...(Number.isFinite(p.sx)&&Number.isFinite(p.sy)?{sx:unit(p.sx,.5),sy:unit(p.sy,.5)}:{})})):[];
   out.warps=Array.isArray(s?.warps)?s.warps.slice(0,100).filter(p=>p&&typeof p==='object').map(p=>({x:unit(p.x,.5),y:unit(p.y,.5),r:Math.max(.01,Math.min(.15,Number(p.r)||.03)),dx:Math.max(-1,Math.min(1,Number(p.dx)||0)),dy:Math.max(-1,Math.min(1,Number(p.dy)||0))})):[];
   return out;
 }
@@ -299,7 +313,7 @@ async function openProject(file){
       if(!p||typeof p.src!=='string'||!/^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(p.src))continue;
       const img=await loadImage(p.src);if(img.naturalWidth*img.naturalHeight>60000000)continue;
       loaded.push({img,src:p.src,name:String(p.name||'照片').slice(0,200),settings:safeSettings(p.settings),past:[],future:[],presetId:null,base:null,strength:100,
-        meta:{rating:Math.max(0,Math.min(5,Math.round(Number(p.meta?.rating)||0))),flag:['keep','reject'].includes(p.meta?.flag)?p.meta.flag:'none',label:['#e55','#eab43a','#4b9','#58a7f0','#b77cf0'].includes(p.meta?.label)?p.meta.label:'none'}});
+        meta:{tags:Array.isArray(p.meta?.tags)?p.meta.tags.filter(v=>typeof v==="string").slice(0,30):[],rating:Math.max(0,Math.min(5,Math.round(Number(p.meta?.rating)||0))),flag:['keep','reject'].includes(p.meta?.flag)?p.meta.flag:'none',label:['#e55','#eab43a','#4b9','#58a7f0','#b77cf0'].includes(p.meta?.label)?p.meta.label:'none'}});
     }
     if(!loaded.length)throw Error();
     const start=items.length;items.push(...loaded);active=start+Math.max(0,Math.min(loaded.length-1,Number(doc.active)||0));selected=new Set(loaded.map((_,n)=>start+n));mode='edit';tool='hand';maskId=null;maskPreview=false;refresh(true);toast('已打开 '+loaded.length+' 张照片');

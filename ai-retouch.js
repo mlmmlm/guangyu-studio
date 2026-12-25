@@ -137,7 +137,7 @@ async function aiAnalyze(i,force=false){
         }catch(e){console.warn('Hair refinement skipped:',e)}
       }
       if(aiGeometry(i.settings)!==key)return;
-      const regions=faces.map(aiFaceRegions);
+      const regions=faces.map(aiFaceRegions).sort((a,b)=>b.face.rx*b.face.ry-a.face.rx*a.face.ry);
       const s=i.settings;
       if(s.aiGeometry&&s.aiGeometry!==key)delete s.aiMaskStrokes;
       s.aiFaces=regions;
@@ -239,12 +239,20 @@ function aiApply(c,s){
     return inside;
   }
   if(a.smooth||a.acne){
+    const pro=s.pro||{};
+    // Only apply the extra strength when both automatic tools are enabled.
+    const smooth=Math.max(0,(a.smooth||0)-(pro.smooth||0));
+    const acne=Math.max(0,(a.acne||0)-(pro.blemish||0));
     const faces=s.aiFaces||[];
     const faceWidth=faces[0]?.face?.rx*2*w||w*.35;
     skinRetouchImageData(im,(a.smooth||0)/100,(a.acne||0)/100,(x,y)=>{
       const mx=Math.min(seg.w-1,Math.floor(x*seg.w/w)),my=Math.min(seg.h-1,Math.floor(y*seg.h/h));
       const label=seg.labels[my*seg.w+mx];
       if(label!==2&&label!==3)return 0;
+      if(label===3&&(pro.smooth||pro.blemish)&&faces.some((f,n)=>f.face&&(s.proPerson==null||s.proPerson===n)&&inBox(x/w,y/h,f.face,1.05))){
+        if(lips.some(z=>inBox(x/w,y/h,z,1.3))||eyes.some(z=>inBox(x/w,y/h,z,1.5)))return 0;
+        return Math.max(smooth/Math.max(1,a.smooth||0),acne/Math.max(1,a.acne||0));
+      }
       if(label===3&&(lips.some(z=>inBox(x/w,y/h,z,1.3))||eyes.some(z=>inBox(x/w,y/h,z,1.5))))return 0;
       return 1;
     },faceWidth);
@@ -327,7 +335,7 @@ safeSettings=function(s){
   if(Array.isArray(s?.aiFaces))out.aiFaces=s.aiFaces.slice(0,12).filter(f=>f?.face).map(f=>{
     const box=b=>b&&[b.x,b.y,b.rx,b.ry].every(Number.isFinite)?{x:aiClamp(b.x),y:aiClamp(b.y),rx:Math.max(.004,Math.min(1,b.rx)),ry:Math.max(.004,Math.min(1,b.ry))}:null;
     const poly=p=>Array.isArray(p)?p.slice(0,50).filter(v=>Number.isFinite(v?.x)&&Number.isFinite(v?.y)).map(v=>({x:aiClamp(v.x),y:aiClamp(v.y)})):undefined;
-    return {face:box(f.face),jaw:box(f.jaw),nose:box(f.nose),lips:box(f.lips),lipOutline:poly(f.lipOutline),mouth:poly(f.mouth),
+    return {face:box(f.face),outline:poly(f.outline),jaw:box(f.jaw),nose:box(f.nose),lips:box(f.lips),lipOutline:poly(f.lipOutline),mouth:poly(f.mouth),
       eyes:(f.eyes||[]).slice(0,2).map(box),brows:(f.brows||[]).slice(0,2).map(box),cheeks:(f.cheeks||[]).slice(0,2).map(box),
       eyeOutlines:(f.eyeOutlines||[]).slice(0,2).map(poly),irises:(f.irises||[]).slice(0,2).map(box)};
   });

@@ -1,0 +1,85 @@
+.inspector-head .cp-master-button{display:none}
+body[data-rail="color"] .cp-master-button{display:block;margin-left:auto;font-size:12px;white-space:nowrap;background:transparent;border:1px solid #454545;padding:7px 9px;color:#eee}
+body[data-rail="color"] .cp-hist{background:#292929;border-radius:12px;overflow:hidden;margin:0 8px 10px}
+body[data-rail="color"] .cp-hist canvas{width:100%;height:auto;aspect-ratio:512/145;border-radius:10px 10px 0 0}
+.cp-meta-row,.cp-hist-actions{display:flex;align-items:center;gap:8px;padding:7px 10px}
+.cp-meta-row{justify-content:space-between}.cp-meta-row span{font-size:13px;color:#ddd}
+.cp-meta-row small{background:#444;border-radius:3px;padding:3px 5px;color:#ddd}
+.cp-hist-actions{padding-top:2px;padding-bottom:10px}.cp-hist-actions button{flex:1;white-space:nowrap;font-size:12px;padding:8px 4px;background:#414141}
+.cp-sticky .cp-nav{scroll-behavior:smooth}.cp-card>summary{cursor:pointer}
+.cp-row{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:8px 0}
+.cp-wheel{width:min(100%,190px);aspect-ratio:1;position:relative;border-radius:50%;margin:12px auto;touch-action:none;cursor:crosshair;background:radial-gradient(circle,#aaa 0%,transparent 66%),conic-gradient(from 90deg,#f33,#e26,#a2f,#36f,#0cf,#0c6,#8d0,#fe0,#f33);border:2px solid #444}
+.cp-wheel-dot{position:absolute;width:13px;height:13px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #222;transform:translate(-50%,-50%);pointer-events:none}
+.cp-grade-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cp-grade-cell{text-align:center;min-width:0}.cp-grade-cell:first-child:nth-last-child(3){grid-column:span 2}
+.cp-grade-cell .cp-wheel{width:min(100%,125px)}.cp-grade-cell:first-child:nth-last-child(3) .cp-wheel{width:150px}
+.cp-grade-cell strong{font-size:13px;color:#ccc}
+.cp-swatches,.cp-filter-grid{display:flex;gap:7px;flex-wrap:wrap;margin:8px 0}
+.cp-swatches button{width:25px;height:25px;padding:0;border:2px solid transparent;border-radius:50%}
+.cp-swatches button.active{border-color:white}
+.cp-filter-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.cp-filter-card{min-width:0;text-align:center}.cp-filter-card canvas{width:100%;border-radius:6px}
+.cp-filter-card button{font-size:11px;width:100%;padding:5px 1px}
+input.cp-hsl-range{appearance:none;height:5px;border-radius:5px;background:linear-gradient(90deg,hsl(calc(var(--h) - 30) 90% 50%),hsl(var(--h) 90% 50%),hsl(calc(var(--h) + 30) 90% 50%))}
+input.cp-hsl-range::-webkit-slider-thumb{appearance:none;width:11px;height:18px;border:0;border-radius:8px;background:#ddd}
+.cp-dialog{color:#eee;background:#262626;border:1px solid #444;border-radius:16px;padding:0;width:min(520px,calc(100vw - 24px));max-height:90dvh;overflow:auto;box-shadow:0 18px 70px #0009}
+.cp-dialog::backdrop{background:#0009}.cp-dialog-head{position:sticky;top:0;background:#262626;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid #414141}
+.cp-dialog-head h2{margin:0;font-size:19px}.cp-dialog-head button{font-size:20px;background:transparent}
+.cp-dialog-body{padding:16px 18px}.cp-dialog-body select{width:100%;margin:8px 0;background:#393939;color:#eee;padding:9px}
+.cp-compare{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.cp-compare-cell{min-width:0;position:relative}.cp-compare-cell canvas,.cp-mini-pair canvas{width:100%;display:block;border-radius:6px}
+.cp-compare-cell span{position:absolute;bottom:5px;left:5px;background:#151515bb;padding:3px 6px;border-radius:4px;font-size:11px}
+.cp-check{display:flex;align-items:center;gap:7px;font-size:13px;padding:6px 0}.cp-check input{accent-color:var(--accent)}
+.cp-targets{max-height:180px;overflow:auto}.cp-master-dialog{width:min(820px,calc(100vw - 24px))}
+.cp-hero{display:flex;flex-direction:column;gap:6px;border-radius:12px;padding:22px;background:linear-gradient(115deg,#242720,#284870,#665774,#80694e);margin-bottom:14px}
+.cp-hero strong{font-size:22px}.cp-hero span,.cp-style-card span{font-size:13px;color:#c3c3c3}
+.cp-style-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.cp-style-card{background:#343434;border:1px solid transparent;padding:10px;border-radius:12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.cp-style-card.active{border-color:var(--accent)}.cp-mini-pair{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+@media(max-width:500px){ .cp-style-grid{grid-template-columns:1fr}.cp-dialog-body{padding:12px} }
+
+.cp-wheel{background:conic-gradient(from 90deg,#f33,#e26,#a2f,#36f,#0cf,#0c6,#8d0,#fe0,#f33);border:0}
+.cp-wheel:before{content:"";position:absolute;inset:3px;border-radius:50%;background:#292929;pointer-events:none}
+.cp-wheel-wedge{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.cp-wheel-dot{z-index:1}
+.cp-editor-wheel{justify-content:center}
+.cp-color-sample{height:16px;border-radius:5px;margin:8px 0 14px}
+/* Colour panel controls */
+.cp-card>summary{display:flex;align-items:center;gap:8px}
+.cp-summary-actions{display:flex;gap:4px;margin:0 0 0 auto}
+.cp-summary-actions button,.cp-grade-tabs button,.cp-hsl-tabs button,.cp-editor-top button{background:transparent;color:#bbb}
+.cp-summary-actions button{padding:3px 6px;font-size:16px}
+.cp-hsl-tabs,.cp-grade-tabs{display:flex;align-items:center;gap:6px;margin:6px 0 14px}
+.cp-hsl-tabs button,.cp-grade-tabs button{padding:7px 10px;border:1px solid transparent;border-radius:7px}
+.cp-hsl-tabs button.active,.cp-grade-tabs button.active,.cp-editor-top button.active{border-color:#aaa;background:#3d3d3d;color:#fff}
+.cp-hsl-tabs button:last-child{margin-left:auto}
+input.cp-hsl-range{background:linear-gradient(90deg,hsl(var(--start) 95% 50%),hsl(var(--end) 95% 50%))}
+input.cp-hsl-range[data-mode="Sat"]{background:linear-gradient(90deg,#666,hsl(var(--start) 95% 50%))}
+input.cp-hsl-range[data-mode="Lum"]{background:linear-gradient(90deg,#171717,hsl(var(--start) 85% 50%),#eee)}
+.cp-grade-tabs button{font-size:21px;line-height:1;min-width:36px}
+.cp-grade-grid{gap:12px 4px}.cp-grade-cell{display:block}
+.cp-grade-dial{display:block;margin:2px auto;width:min(100%,220px);touch-action:none}
+.cp-grade-dial svg{width:100%;display:block;cursor:crosshair;touch-action:none}
+.cp-grade-cell:first-child:nth-last-child(3) .cp-grade-dial{width:min(75%,220px)}
+.cp-editor-top{margin:4px 0 12px}
+.cp-selected-chip{display:inline-block;width:28px;height:28px;border:2px solid #eee;box-shadow:inset 0 0 0 2px #252525;border-radius:50%}
+.cp-editor-visual{display:flex;align-items:stretch;gap:10px;margin:12px 0 16px}
+.cp-editor-ring{position:relative;width:calc(100% - 31px);aspect-ratio:1;border-radius:50%;background:conic-gradient(from 90deg,#f33,#e26,#a2f,#36f,#0cf,#0c6,#8d0,#fe0,#f33);touch-action:none;cursor:crosshair}
+.cp-editor-ring:before{content:"";position:absolute;inset:3px;border-radius:50%;background:#292929}
+.cp-editor-ring svg{position:absolute;inset:0;width:100%;height:100%}
+.cp-lum-bar{position:relative;flex:1;min-width:18px;max-width:25px;border-radius:5px;background:linear-gradient(#363940,#b19b96,#17181b);touch-action:none;cursor:ns-resize}
+.cp-lum-handle{position:absolute;width:125%;height:9px;left:-12.5%;background:#111;border:1px solid #bbb;border-radius:7px;transform:translateY(-50%)}
+.cp-lum-center{position:absolute;left:50%;width:8px;height:8px;background:#fff;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+.cp-hsl-readout{color:#bbb;font-size:12px;margin:5px 0 13px;font-variant-numeric:tabular-nums}
+.cp-smooth-row{display:flex;flex-wrap:nowrap;gap:5px;align-items:center}
+.cp-smooth-row .control{flex:1;min-width:0}.cp-smooth-row button{padding:5px}
+.cp-uniform{margin:12px 0;color:#ccc}.cp-uniform summary{cursor:pointer;padding:6px 0}
+.cp-range-options{justify-content:space-between}
+#canvas.cp-picking{cursor:crosshair!important}
+.cp-grade-tabs button{font-size:0;width:38px;height:38px;min-width:0;padding:5px}
+.cp-grade-tabs button:before{content:"";display:block;width:24px;height:24px;border-radius:50%;background:radial-gradient(circle at 42% 30%,#aaa,#666 45%,#444 75%)}
+.cp-grade-tabs button[data-grade="all"]:before{background:radial-gradient(circle at 50% 23%,#eee 0 25%,transparent 27%),radial-gradient(circle at 23% 76%,#eee 0 25%,transparent 27%),radial-gradient(circle at 77% 76%,#eee 0 25%,transparent 27%)}
+.cp-grade-tabs button[data-grade="high"]:before{background:radial-gradient(circle at 40% 25%,#fff,#999 45%,#666 75%)}
+.cp-grade-tabs button[data-grade="global"]:before{background:linear-gradient(90deg,#555 50%,#ddd 50%)}
+.cp-hsl-tabs svg,.cp-editor-top svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.cp-card .value{color:#bbb}.cp-editor-top button{background:#3a3a3a;padding:8px}

@@ -9,7 +9,7 @@ if(Capacitor.isNativePlatform()){
       reader.onerror=reject;
       reader.readAsDataURL(blob);
     });
-    const path='luma-'+Date.now()+(name.endsWith('.zip')?'.zip':name.endsWith('.json')?'.json':'.png');
+    const path='luma-'+Date.now()+(name.endsWith('.zip')?'.zip':name.endsWith('.json')?'.json':name.endsWith('.jpg')?'.jpg':name.endsWith('.webp')?'.webp':'.png');
     const result=await Filesystem.writeFile({path,data,directory:Directory.Cache});
     await Share.share({title:'导出光屿图片',url:result.uri});
   };

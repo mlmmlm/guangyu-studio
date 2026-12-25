@@ -2,8 +2,15 @@ node_modules/
 www/
 dist/
 release/
-ios/
 android/
 .DS_Store
 outputs/*
 !outputs/.gitkeep
+
+assets/repair/
+ios/App/App/public/
+ios/App/App/capacitor.config.json
+ios/App/App/config.xml
+**/xcuserdata/
+**/.build/
+*.log

@@ -7,15 +7,19 @@
   <title>光屿 · Luma Studio</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./ui.css">
+  <link rel="stylesheet" href="./color-pro.css">
+  <link rel="stylesheet" href="./studio-plus.css">
+  <link rel="stylesheet" href="./library.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="mark">✳</span><strong>光屿</strong></div>
-    <button id="searchTools" class="search-button"><i data-icon="search"></i><span>搜索所有功能</span><kbd>⌘ K</kbd></button>
+    <button id="searchTools" class="search-button"><i data-icon="search"></i><span>搜索所有功能</span><kbd>⌘ F</kbd></button>
     <nav class="top-nav">
       <button id="galleryOpen"><i data-icon="image"></i><span>图库</span></button>
       <button id="retouchNav" class="active"><i data-icon="sliders"></i><span>精修</span></button>
-      <button id="creativeOpen"><i data-icon="spark"></i><span>预设</span></button>
+      <button id="creativeOpen"><i data-icon="spark"></i><span>创意</span></button>
     </nav>
     <div class="top-actions">
       <button id="projectOpen">项目</button>
@@ -66,11 +70,14 @@
       <div class="inspector-footer"><button id="savePreset">保存新预设</button><button id="syncFooter">同步到选中图片</button></div>
     </aside>
     <nav class="rail" aria-label="编辑分类">
+      <button data-rail="match"><i data-icon="spark"></i><span>AI色彩</span></button>
       <button data-rail="color"><i data-icon="palette"></i><span>调色</span></button>
       <button data-rail="local"><i data-icon="target"></i><span>局部</span></button>
       <button data-rail="portrait" class="active"><i data-icon="portrait"></i><span>人像</span></button>
       <button data-rail="image"><i data-icon="image"></i><span>图像</span></button>
       <button data-rail="clothes"><i data-icon="shirt"></i><span>衣物</span></button>
+      <button data-rail="pet"><i data-icon="pet"></i><span>宠物</span></button>
+      <button data-rail="finish"><i data-icon="sliders"></i><span>后调色</span></button>
       <button data-rail="cos"><i data-icon="spark"></i><span>Coser</span></button>
       <button data-rail="crop"><i data-icon="crop"></i><span>裁剪</span></button>
       <button data-rail="history"><i data-icon="history"></i><span>历史</span></button>
@@ -113,6 +120,25 @@
   <script defer src="./portrait-detail.js"></script>
   <script defer src="./assets/ai/vision.js"></script>
   <script defer src="./ai-retouch.js"></script>
+  <script defer src="./retouch-engine.js"></script>
+  <script defer src="./pro-retouch.js"></script>
+  <script defer src="./formats.js"></script>
+  <script defer src="./color-match.js"></script>
+  <script defer src="./workbench.js"></script>
+  <script defer src="./erase-engine.js"></script>
+  <script defer src="./extras.js"></script>
+  <script defer src="./zoom-math.js"></script>
   <script defer src="./zoom-gestures.js"></script>
+  <script defer src="./workspace-ui.js"></script>
+  <script defer src="./workspace-tools.js"></script>
+  <script defer src="./workspace-color.js"></script>
+  <script defer src="./color-pro-engine.js"></script>
+  <script defer src="./color-pro-ui.js"></script>
+  <script defer src="./develop.js"></script>
+  <script defer src="./color-interaction.js"></script>
+  <script defer src="./studio-plus.js"></script>
+  <script defer src="./library.js"></script>
+  <script defer src="./capture.js"></script>
+  <script defer src="./repair.js"></script>
 </body>
 </html>

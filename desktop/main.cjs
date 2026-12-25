@@ -1,16 +1,50 @@
-const {app,BrowserWindow,shell}=require('electron');
+const {app,BrowserWindow,shell,dialog,ipcMain}=require('electron');
 const {startServer}=require('./serve.cjs');
 let server;
 function openEditor(){
   const win=new BrowserWindow({width:1440,height:900,minWidth:760,minHeight:560,
-    backgroundColor:'#16151d',webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true}});
-  win.loadURL('http://127.0.0.1:'+server.address().port+'/');
+    ...(process.platform==='darwin'?{titleBarStyle:'hiddenInset',trafficLightPosition:{x:10,y:14}}:{}),
+    backgroundColor:'#16151d',webPreferences:{preload:require("node:path").join(__dirname,"preload.cjs"),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  const watches=new Map();
+  const stop=slot=>{watches.get(slot)?.();watches.delete(slot)};
+  const choose=async(event,slot)=>{
+    if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||![0,1].includes(slot))return;
+    const {canceled,filePaths}=await dialog.showOpenDialog(win,{properties:['openDirectory'],title:'选择相机接收目录（只导入新增照片）'});
+    if(canceled||!filePaths.length)return;
+    stop(slot);
+    const emit=payload=>{if(!win.isDestroyed())win.webContents.send('capture-photo',{...payload,slot})};
+    watches.set(slot,await require('./folder.cjs').watch(filePaths[0],emit,error=>emit({error})));
+    return require('node:path').basename(filePaths[0]);
+  };
+  const cancel=(event,slot)=>{if(event.sender===win.webContents)stop(slot)};
+  ipcMain.handle('capture-folder',choose);ipcMain.on('capture-stop',cancel);
+  win.webContents.on('will-navigate',e=>e.preventDefault());
+  win.webContents.on('did-start-navigation',()=>{stop(0);stop(1)});
+  let closing=false;
+  win.on('close',async event=>{
+    if(closing||win.webContents.isDestroyed()||win.webContents.isCrashed())return;
+    event.preventDefault();closing=true;
+    const saved=await win.webContents.executeJavaScript('typeof saveNow==="function"?saveNow():true').catch(()=>false);
+    if(!saved&&saved!==undefined){
+      const answer=await dialog.showMessageBox(win,{type:'warning',message:'项目未能保存',buttons:['返回编辑','仍然关闭'],cancelId:0});
+      if(!answer.response){closing=false;return}
+    }
+    win.close();
+  });
+  win.on('closed',()=>{stop(0);stop(1);ipcMain.removeHandler('capture-folder');ipcMain.off('capture-stop',cancel)});
+  win.loadURL('http://127.0.0.1:'+server.address().port+(process.platform==='darwin'?'/?mac=1':'/'));
   win.webContents.setWindowOpenHandler(({url})=>{
     if(/^https:\/\//.test(url))shell.openExternal(url);
     return {action:'deny'};
   });
 }
-app.whenReady().then(async()=>{server=await startServer();openEditor()});
+// Keep the browser origin stable so the local library persists across launches.
+if(!app.requestSingleInstanceLock())app.quit();
+else app.whenReady().then(async()=>{
+  try{server=await startServer(48971);openEditor()}
+  catch{dialog.showErrorBox('光屿修图','本机项目服务端口 48971 不可用，请关闭占用端口的程序后重新打开。');app.quit()}
+});
+app.on('second-instance',()=>{const win=BrowserWindow.getAllWindows()[0];if(win){win.show();win.focus()}});
 app.on('activate',()=>{if(server&&BrowserWindow.getAllWindows().length===0)openEditor()});
 app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
 app.on('will-quit',()=>server?.close());
