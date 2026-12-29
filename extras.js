@@ -114,7 +114,7 @@ renderPanel=function(){
   if(!i){sectionNote(body,'请先导入照片。');return}
   const f=safeFx(i.settings.fx),set=(k,v)=>{const s=current().settings;s.fx={...safeFx(s.fx),[k]:v};mode='edit'};
   const head=t=>{const d=document.createElement('div');d.className='pair-title';d.textContent=t;body.append(d)};
-  head('智能消除');toolButtons(body,[['智能消除 · LaMa',()=>openRepair()],['重置消除',()=>{snapshot();delete i.settings.repairs;i.settings.erase=[];schedule()}]]);
+  head('智能消除');toolButtons(body,[['智能消除',()=>openRepair()],['重置消除',()=>{snapshot();i.settings.repairs=i.settings.repairs?.filter(p=>p.kind==='portrait'||p.kind==='redraw'||p.kind==='expression');i.settings.erase=[];schedule()}]]);
   head('局部修补');control(body,'erase-size','画笔大小',1,10,eraseSize,v=>eraseSize=v,false);
   toolButtons(body,[['开始涂抹',()=>{tool='erase';mode='edit';updateButtons()}],['清除修补',()=>{snapshot();i.settings.erase=[];schedule()}]]);
   const choices=(title,key,list)=>{head(title);toolButtons(body,list.map(([name,v])=>[(f[key]===v?'✓ ':'')+name,()=>{snapshot();set(key,v);renderPanel();schedule()}]))};

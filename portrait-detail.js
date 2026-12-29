@@ -70,7 +70,7 @@ P(G3,'瘦脸','shrinkX',.72,.25,.4,.7);
 P(G3,'太阳穴','shrinkX',.8,-.5,.32,.38,-50,50);
 P(G3,'颧骨','shrinkX',.72,.02,.36,.35,-50,50);
 P(G3,'下颌','shrinkX',.62,.58,.4,.43,-50,50);
-D(G3,'面部轮廓平滑','smooth',0,0,1,1.2);
+D(G3,'面部轮廓平滑','shrinkX',0,0,1,1.2);
 D(G3,'颌面调整','shrinkX',0,.5,.85,.65,-50,50);
 D(G3,'小脸','shrinkX',0,0,1,1.2);
 P(G3,'V脸','shrinkX',.5,.7,.45,.4);
@@ -154,6 +154,32 @@ D(G11,'美臀','expand',0,2.9,1,.6,-50,50);
 P(G11,'瘦大腿','shrinkX',.53,3.6,.48,.9,-50,50);
 P(G11,'瘦小腿','shrinkX',.5,4.9,.37,.8,-50,50);
 D(G11,'长腿','shrinkY',0,4,1.1,1.8,-50,50);
+// Append new controls to keep saved f-number keys compatible.
+P(G3,'眉毛高度','moveY',.42,-.43,.36,.13,-50,50);
+P(G3,'眉毛粗细','shrinkY',.42,-.43,.36,.13,-50,50);
+P(G3,'眉毛长度','shrinkX',.42,-.43,.36,.13,-50,50);
+D(G3,'鼻梁立体','highlight',0,.08,.22,.34,-50,50);
+D(G3,'苹果肌丰盈','expand',0,.14,.8,.4,-50,50);
+P(G3,'脸颊提拉','moveY',.55,.28,.47,.5,-50,50);
+D(G3,'下巴立体','highlight',0,.78,.4,.25,-50,50);
+P(G3,'眼睛大小','grow',.42,-.22,.34,.23,-50,50);
+P(G3,'眼睛水平','moveX',.42,-.22,.34,.23,-50,50);
+P(G3,'眼睛垂直','moveY',.42,-.22,.34,.23,-50,50);
+D(G3,'嘴宽','shrinkX',0,.55,.5,.23,-50,50);
+D(G3,'嘴唇厚薄','shrinkY',0,.55,.44,.19,-50,50);
+P(G3,'嘴角上扬','lift',.37,.55,.24,.2,-50,50);
+const frequencyHigh=D(G2,'高频增强（脸部）','sharp',0,0,1,1.2,-100,100);
+const frequencyLow=D(G2,'低频平整（脸部）','smooth',0,0,1,1.2);
+// Keep all prior numeric preset IDs while grouping the controls on screen.
+fineGroups[G2].splice(4,0,...fineGroups[G2].splice(-2));
+// New landmark controls are appended so older project and preset keys remain valid.
+for(const name of ['眉头长短','眉尾长短','眉距','眉毛倾斜','眉毛形状','眼瞳大小','眼高','眼宽','眼距','内眼角','外眼角','眼睑下至','眼睛倾斜','嘴部露龈调整'])
+  P(G3,name,'mesh',.42,-.22,.36,.24,-50,50);
+for(const name of ['3D上下','3D左右','3D倾斜','鼻子大小','鼻子左右','鼻梁宽度','嘴巴大小','嘴巴上下','嘴巴左右','M唇','嘴巴倾斜','丰上唇','丰下唇'])
+  D(G3,name,'mesh',0,0,.35,.25,-50,50);
+D(G6,'祛红眼','redEye',0,-.22,.9,.23);
+D(G6,'眼睛对称','mesh',0,-.22,.9,.23);
+D(G7,'全脸减淡','desaturate',0,0,1,1.2);
 const fineOpsWarp=new Set(['shrinkX','shrinkY','expand','grow','moveX','moveY','lift']);
 function finePosition(s,d,entry={}){
   const parts=String(entry.key||'0:').split(':'),person=Number(parts[0])||0;
@@ -258,6 +284,7 @@ function fineTone(c,b,op,value,protect={},match=null,weightAt=null){
     if(blur){
       a+=(red-blur[n])*f*1.5;g+=(green-blur[n+1])*f*1.5;bl+=(blue-blur[n+2])*f*1.5;
     }
+    if(op==='redEye'&&red>Math.max(green,blue)*1.32+14)a+=(Math.min(green,blue)-red)*Math.min(1,f*2);
     if(op==='bright'){a+=f*35;g+=f*35;bl+=f*35}
     if(op==='highlight'||op==='contour'){
       const nx=(l+x-b.x)/b.rx,ny=(t+y-b.y)/b.ry;
@@ -313,8 +340,21 @@ function sampleRegion(c,b){
 }
 renderImage=function(c,img,s,limit=0,raw=false){
   renderBeforeFine(c,img,s,limit,raw);if(raw)return;
+  const pass=portraitStudioPass(c,s);
   for(const [key,e] of Object.entries(s.fine||{})){
-    if(!e.value)continue;const d=fineById[key.split(':')[1]];if(!d)continue;
+    if(pass.used.has(key)||!e.value)continue;const d=fineById[key.split(':')[1]];if(!d)continue;
+    // Pending detection, a missing subject or a stale crop must not apply a
+    // whole-face filter to the geometric centre of the picture.
+    if((d.group===G1||d.group===G2)&&portraitAutoFields[d.name.replace(/[左右]$/,'')]&&
+      !Number.isFinite(e.x)&&e.rx===d.rx&&e.ry===d.ry)continue;
+    if(d.op==='mesh'){
+      const f=s.aiFaces?.[Number(key.split(':')[0])];
+      if(f?.face&&s.aiGeometry===aiGeometry(s)){
+        const spec=landmarkSpec(f,d,c.width,c.height);
+        if(spec)portraitWarp(c,spec,e.value);
+      }
+      continue;
+    }
     const bodyBounds=portraitBodyBounds(c,s,d,key,e);
     const bounds=bodyBounds===undefined?[fineBounds(c,s,d,key,e)]:bodyBounds;
     for(const b of bounds){
@@ -330,6 +370,7 @@ renderImage=function(c,img,s,limit=0,raw=false){
     }else fineTone(c,b,d.op,e.value,[G1,G2].includes(d.group)?s.fineProtect||{}:{},match,typeof aiFineWeight==='function'?aiFineWeight(s,d,c):null);
     }
   }
+  pass.reshape();
 };
 function safeFine(input){
   const out={};if(!input||typeof input!=='object')return out;
@@ -376,6 +417,10 @@ function updateFineValue(i,d,value){
       const range=$('fine-'+other.id),num=$('fine-num-'+other.id);if(range)range.value=value;if(num)num.value=value
     }
   }
+  if(d.name==='祛斑祛痘'||d.name==='高低频磨皮（脸部）'){
+    const group=$('fine-'+d.id)?.closest('.gy-blemish');
+    group?.querySelectorAll('.fine-row:not(:first-child) input').forEach(el=>el.disabled=!value);
+  }
   mode='edit';schedule();
 }
 function fineRegionPanel(parent){
@@ -391,13 +436,21 @@ function fineRegionPanel(parent){
   control(box,'fine-rx','区域宽度',8,400,Math.round((e.rx??d.rx)*100),v=>{fineEntry(i,d).rx=v/100;clearPreset(i)});
   control(box,'fine-ry','区域高度',8,500,Math.round((e.ry??d.ry)*100),v=>{fineEntry(i,d).ry=v/100;clearPreset(i)});
 }
+function fineDefault(d){
+  if(d===frequencyHigh)return 10;
+  if(d===frequencyLow)return 50;
+  if(d.group===G1&&['祛痘','祛斑'].includes(d.name))return 100;
+  return 0;
+}
 function fineRow(parent,d){
   const i=current(),e=i?.settings.fine?.[fineKey(d)],row=document.createElement('div');row.className='fine-row';
   const head=document.createElement('div');head.className='fine-head';
   const name=document.createElement('span');name.textContent=d.name;head.append(name);
   const locate=document.createElement('button');locate.className='fine-locate';locate.textContent='定位';locate.onclick=()=>{fineSelected=d.id;renderPanel();schedule()};head.append(locate);
-  const num=document.createElement('input');num.type='number';num.min=d.min;num.max=d.max;num.value=e?.value||0;num.id='fine-num-'+d.id;num.setAttribute('aria-label',d.name+'数值');head.append(num);
-  const r=document.createElement('input');r.type='range';r.min=d.min;r.max=d.max;r.value=e?.value||0;r.id='fine-'+d.id;r.setAttribute('aria-label',d.name);
+  if(d.op==='mesh')locate.hidden=true;
+  if(d.group===G3)name.textContent=({'面部轮廓平滑':'AI面部流畅','颌面调整':'颌面矫正','鼻长':'鼻高','3D上下':'上下','3D左右':'左右','3D倾斜':'倾斜'})[d.name]||d.name;
+  const num=document.createElement('input');num.type='number';num.min=d.min;num.max=d.max;num.value=e?.value??fineDefault(d);num.id='fine-num-'+d.id;num.setAttribute('aria-label',d.name+'数值');head.append(num);
+  const r=document.createElement('input');r.type='range';r.min=d.min;r.max=d.max;r.value=e?.value??fineDefault(d);r.id='fine-'+d.id;r.setAttribute('aria-label',d.name);
   let editing=false;
   const change=v=>{if(!current())return;if(!editing){snapshot();editing=true}v=Math.max(d.min,Math.min(d.max,Number(v)||0));r.value=num.value=v;updateFineValue(current(),d,v)};
   r.oninput=()=>change(r.value);r.onchange=r.onblur=()=>editing=false;
@@ -480,7 +533,7 @@ blendPreset=function(i){
   const base=i.base._fine||{},target=safeFine(p.extra.fine),amount=i.strength/100;
   const out=clone(base);
   for(const [key,e] of Object.entries(target)){
-    const from=base[key]||{value:0,rx:e.rx,ry:e.ry};
+    const from=base[key]||{value:fineDefault(fineById[key.split(':')[1]]),rx:e.rx,ry:e.ry};
     out[key]={...from,value:Math.round(from.value+(e.value-from.value)*amount)};
     if(from.x==null&&e.x!=null){out[key].x=e.x;out[key].y=e.y}
   }

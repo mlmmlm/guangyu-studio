@@ -8,6 +8,20 @@ function openEditor(){
   const win=new BrowserWindow({width:1440,height:900,minWidth:760,minHeight:560,
     ...(process.platform==='darwin'?{titleBarStyle:'hiddenInset',trafficLightPosition:{x:10,y:14}}:{}),
     backgroundColor:'#16151d',webPreferences:{preload:require("node:path").join(__dirname,"preload.cjs"),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  const engine=require('./ai-engine.cjs');
+  const allowed=e=>e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
+  ipcMain.handle('local-ai-people',(e,png,mode)=>allowed(e)?require('./people.cjs').detect(png,app.isPackaged,mode):null);
+  ipcMain.handle('local-ai-available',e=>allowed(e)&&engine.available());
+  ipcMain.handle('local-ai-edit',async(e,payload)=>{
+    if(!allowed(e))throw Error('无法访问本机修图服务');
+    return engine.edit(payload,n=>{if(!win.isDestroyed())win.webContents.send('local-ai-progress',n)});
+  });
+  const cancelAI=e=>{if(allowed(e))engine.cancel()};
+  ipcMain.on('local-ai-cancel',cancelAI);
+  win.once('closed',()=>{
+    engine.cancel();ipcMain.removeHandler('local-ai-available');ipcMain.removeHandler('local-ai-people');ipcMain.removeHandler('local-ai-edit');
+    ipcMain.off('local-ai-cancel',cancelAI);
+  });
   const watches=new Map();
   const stop=slot=>{watches.get(slot)?.();watches.delete(slot)};
   const choose=async(event,slot)=>{

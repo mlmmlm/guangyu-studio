@@ -140,6 +140,7 @@ function developSections({细节:detail,曲线:curve,色阶:levels}){
     透视矫正:studioGeometry,
     校准:b=>['red','green','blue'].forEach((k,n)=>studioFields(b,[[k+'H',Develop.channels[n]+'原色 · 色相'],[k+'S',Develop.channels[n]+'原色 · 饱和度']])),
     创意色彩:b=>{
+      cpAction(b,'AI 老照片修复',()=>openRestore());cpAction(b,'AI 超清',()=>openClarity());
       studioFields(b,[['daylight','自然光'],['sun','夕阳光'],['glow','发光']]);
       cpAction(b,'添加创意图层',()=>setRail('creative'));studioLayers(b);
     }
@@ -207,12 +208,14 @@ function studioHistory(p){
   p.replaceChildren();
   const b=studioCard(p,'历史记录');
   const row=cpRow(b);button(row,'撤销',undo).disabled=!i.past.length;button(row,'重做',redo).disabled=!i.future.length;
-  const names={repairs:'智能消除',erase:'局部修补',pro:'一键精修',colorWork:'色阶与颜色分级',colorEditor:'色彩编辑器',develop:'调色与光影',post:'后调色',fx:'细节与质感',regions:'局部区域',fine:'人像美化',zones:'分区调整',curves:'曲线',crop:'裁剪',rotation:'旋转',match:'追色',spots:'修复',warps:'液化',...Object.fromEntries(cpFields.map(([k,n])=>[k,n]))};
+  const names={skinTarget:'AI 全身肤色统一',repairs:'智能消除',erase:'局部修补',pro:'一键精修',colorWork:'色阶与颜色分级',colorEditor:'色彩编辑器',develop:'调色与光影',post:'后调色',fx:'细节与质感',regions:'局部区域',fine:'人像美化',zones:'分区调整',curves:'曲线',crop:'裁剪',rotation:'旋转',match:'追色',spots:'修复',faceBrush:'手动推脸',warps:'液化',...Object.fromEntries(cpFields.map(([k,n])=>[k,n]))};
   const history=[...i.past,state(i)];
   for(let j=history.length-1;j>=0;j--){
     const s=history[j].settings,prev=history[j-1]?.settings;
     const k=prev&&[...new Set([...Object.keys(s),...Object.keys(prev)])].find(k=>JSON.stringify(s[k])!==JSON.stringify(prev[k]));
-    const title=j===0?'起始状态':names[k]||(hslKeys.includes(k)?'HSL':'调整照片');
+    const patch=k==='repairs'&&s.repairs?.length>(prev.repairs?.length||0)?s.repairs.at(-1):null;
+    const effect={redraw:'AI 面部重绘与光影',expression:'笑容管理',portrait:'生成式精修',colorize:'老照片上色',restore:'老照片修复'}[patch?.kind];
+    const title=j===0?'起始状态':effect||names[k]||(hslKeys.includes(k)?'HSL':'调整照片');
     const item=button(b,(j===history.length-1?'●  ':'')+j+'   '+title,()=>{
       while(i.past.length>j){i.future.push(state(i));restore(i,i.past.pop())}
       mode='edit';refresh();
@@ -348,7 +351,7 @@ function studioSyncOptions(){
   const choices=[
     ['基础调色、HSL 和颜色分级',effects.filter(k=>!['smooth','glow'].includes(k)).concat('colorEditor','colorWork','colorProEnabled')],
     ['影调、色阶、镜头和创意图层',['develop']],
-    ['锐化、颗粒和图像效果',['fx']],
+    ['锐化、颗粒和图像效果',['fx']],['AI 超清（全部人物和背景）',['clarity']],
     ['一键精修与 AI 人像',['pro','aiAdjust','fineProtect']],['局部区域',['regions']],['后调色',['post']]
   ].map(([name,keys])=>[cpCheck(body,name,true,()=>{}),keys]);
   const note=cpRow(body,'studio-status');
@@ -358,6 +361,7 @@ function studioSyncOptions(){
     for(const t of targets){
       snapshot(t);
       for(const k of keys)t.settings[k]=structuredClone(i.settings[k]);
+      if(keys.includes("clarity")&&t.settings.clarity)t.settings.clarity.people=[];
       if(keys.includes("pro"))delete t.settings.proPerson;
       clearPreset(t);
     }

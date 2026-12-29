@@ -22,14 +22,21 @@ const sections={
   'Coser 妆面与氛围':[['smooth','局部柔肤',0,100],['glow','妆面提亮',0,100],['vivid','色彩强化',0,100],['warmth','发色氛围冷暖',-50,50],['tint','色调',-50,50],['contrast','对比度',-50,50]]
 };
 let items=[],active=0,selected=new Set(),tab='edit',source='recommended',category='全部',mode='edit',zoom='fit',tool='none',brush=2,hueChannel='red',personal=[],pending=false,toastTimer;
-const clone=x=>JSON.parse(JSON.stringify(x));
+const clone=x=>structuredClone(x);
 const current=()=>items[active];
 function toast(msg){$('toast').textContent=msg;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',2500)}
 try{personal=JSON.parse(localStorage.getItem('luma-presets-v1')||'[]');if(!Array.isArray(personal))personal=[]}catch{}
 function persist(){try{localStorage.setItem('luma-presets-v1',JSON.stringify(personal));return true}catch{toast('本机存储不可用，请导出预设文件');return false}}
-function state(i){return clone({settings:i.settings,presetId:i.presetId,base:i.base,strength:i.strength})}
+// Accepted image patches are immutable. Share them across history entries
+// instead of cloning up to 28 MB of base64 strings for each slider drag.
+function state(i){
+  const {repairs,...settings}=i.settings;
+  const result=clone({settings,presetId:i.presetId,base:i.base,strength:i.strength});
+  if(repairs)result.settings.repairs=repairs.slice();
+  return result;
+}
 function snapshot(i=current()){if(!i)return;i.past.push(state(i));if(i.past.length>60)i.past.shift();i.future=[];if(i===current()){$('undo').disabled=false;$('redo').disabled=true}}
-function restore(i,s){Object.assign(i,clone(s))}
+function restore(i,s){Object.assign(i,state(s))}
 function clearPreset(i){i.presetId=null;i.base=null;i.strength=100}
 function addImage(img,src,name){const i={img,src,name,settings:defaults(),past:[],future:[],presetId:null,base:null,strength:100};items.push(i);active=items.length-1;selected.add(active);mode='edit';refresh(true)}
 function loadImage(src){return new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=reject;img.src=src})}
@@ -55,17 +62,36 @@ function renderFilm(){
   });
   $('selectAll').textContent=items.length&&selected.size===items.length?'取消全选':'全选';
 }
-function geometry(img,s,limit=0){
-  const c=document.createElement('canvas');const rot=((s.rotation%4)+4)%4;
-  const scale=limit?Math.min(1,limit/Math.max(img.naturalWidth,img.naturalHeight)):1;
-  const iw=Math.max(1,Math.round(img.naturalWidth*scale)),ih=Math.max(1,Math.round(img.naturalHeight*scale));
-  c.width=rot%2?ih:iw;c.height=rot%2?iw:ih;
-  const ctx=c.getContext('2d');ctx.imageSmoothingQuality='high';ctx.translate(c.width/2,c.height/2);ctx.rotate(rot*Math.PI/2);ctx.drawImage(img,-iw/2,-ih/2,iw,ih);
-  if(s.crop==='original')return c;
-  const [a,b]=s.crop.split(':').map(Number);if(!a||!b)return c;
-  const ratio=a/b;let w=c.width,h=c.height;
-  if(w/h>ratio)w=Math.round(h*ratio);else h=Math.round(w/ratio);
-  const out=document.createElement('canvas');out.width=w;out.height=h;out.getContext('2d').drawImage(c,(c.width-w)/2,(c.height-h)/2,w,h,0,0,w,h);return out;
+// Draw directly at the output scale. Fine crops retain the available original pixels.
+function orientPhoto(ctx,img,s,box){
+  const {x,y,W,H,width,height}=box;
+  ctx.scale(ctx.canvas.width/width,ctx.canvas.height/height);
+  ctx.translate(W/2-x,H/2-y);ctx.rotate((s.rotation||0)*Math.PI/2);
+  ctx.translate(-img.naturalWidth/2,-img.naturalHeight/2);
+}
+const previewBases=new Map();
+let previewPhoto;
+function geometry(img,s,limit=0,cache=false){
+  const box=CropMath.pixels(img,s);
+  const scale=limit?Math.min(1,limit/Math.max(box.width,box.height)):1;
+  const w=Math.max(1,Math.round(box.width*scale)),h=Math.max(1,Math.round(box.height*scale));
+  const key=[s.rotation,box.x,box.y,box.width,box.height,w,h].join('/');
+  if(cache){
+    if(previewPhoto!==img){previewBases.clear();previewPhoto=img}
+    if(previewBases.has(key))return previewBases.get(key);
+  }
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const ctx=c.getContext('2d',{willReadFrequently:true});
+  const parent=cache&&limit<=1600&&[...previewBases.entries()].find(([id,a])=>id.startsWith(key.split('/').slice(0,5).join('/')+'/')&&a.width>w)?.[1];
+  ctx.save();ctx.imageSmoothingQuality=parent?'medium':'high';
+  if(parent)ctx.drawImage(parent,0,0,w,h);
+  else{orientPhoto(ctx,img,s,box);ctx.drawImage(img,0,0)}
+  ctx.restore();
+  if(cache&&w*h<=16000000){
+    if(previewBases.size>=2)previewBases.delete(previewBases.keys().next().value);
+    previewBases.set(key,c);
+  }
+  return c;
 }
 function spotDonor(ctx,w,h,x,y,r){
   const l=Math.max(0,Math.floor(x-4*r)),t=Math.max(0,Math.floor(y-4*r));
@@ -118,18 +144,20 @@ function adjustHue(r,g,b,channels){
   return rgb.map(v=>(v+m)*255);
 }
 function renderImage(target,img,s,limit=0,raw=false){
-  const base=geometry(img,s,limit);
+  const base=geometry(img,s,limit,target===$('canvas')&&limit>0);
   const w=base.width,h=base.height;
-  target.width=w;target.height=h;const ctx=target.getContext('2d',{willReadFrequently:true});ctx.drawImage(base,0,0,w,h);
+  if(target.width!==w)target.width=w;
+  if(target.height!==h)target.height=h;
+  const ctx=target.getContext('2d',{willReadFrequently:true});
+  if(ctx.reset)ctx.reset();else target.width=w;
+  ctx.drawImage(base,0,0,w,h);
   if(raw)return;
   if(s.repairs?.length){
-    const odd=s.rotation%2,iw=odd?h:w,ih=odd?w:h;
-    const scale=limit?Math.min(1,limit/Math.max(img.naturalWidth,img.naturalHeight)):1;
-    const rw=Math.max(iw,Math.round(img.naturalWidth*scale)),rh=Math.max(ih,Math.round(img.naturalHeight*scale));
-    ctx.save();ctx.translate(w/2,h/2);ctx.rotate(s.rotation*Math.PI/2);ctx.translate(-rw/2,-rh/2);
-    paintRepairs(ctx,s.repairs,rw,rh);ctx.restore();
+    ctx.save();orientPhoto(ctx,img,s,CropMath.pixels(img,s));
+    paintRepairs(ctx,s.repairs,img.naturalWidth,img.naturalHeight);ctx.restore();
   }
   heal(ctx,w,h,s.spots);
+  if(!effects.some(k=>s[k]))return;
   const data=ctx.getImageData(0,0,w,h),d=data.data;
   if(s.smooth){
     const features=(s.aiFaces||[]).flatMap(f=>[...(f.eyes||[]),...(f.brows||[]),f.lips].filter(Boolean));
@@ -174,38 +202,32 @@ function applyTonePixels(d,w,h,s){
   }
 }
 function schedule(){if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;renderPreview()})}}
+let previewQuality=3000;
+try{previewQuality=Number(localStorage.getItem('gy-preview-edge'))||3000}catch{}
 function previewLimit(img){
-  const w=img.naturalWidth,h=img.naturalHeight,long=Math.max(w,h);
-  const density=Math.min(2,window.devicePixelRatio||1);
-  const mobile=matchMedia('(max-width:700px)').matches;
-  const base=mobile?1800:3000;
-  const scale=zoom==='fit'?0:Number(zoom);
-  return Math.max(1,Math.round(Math.min(long,Math.max(base,long*scale*density),
-    long*Math.sqrt((mobile?7500000:24000000)/(w*h)))));
+  const {width:w,height:h}=geometrySize(img,current().settings);
+  return previewLongEdge(w,h,matchMedia('(max-width:700px)').matches,previewQuality);
 }
 function renderPreview(){
   const i=current();if(!i)return;const canvas=$('canvas'),limit=previewLimit(i.img);
   renderImage(canvas,i.img,i.settings,limit,mode==='original');
   if(mode==='split'){
-    const raw=document.createElement('canvas');renderImage(raw,i.img,i.settings,limit,true);
+    const raw=geometry(i.img,i.settings,limit,true);
     const ctx=canvas.getContext('2d');ctx.drawImage(raw,0,0,raw.width/2,raw.height,0,0,raw.width/2,raw.height);
     ctx.fillStyle='#fff';ctx.fillRect(canvas.width/2-1,0,2,canvas.height);
   }
-  $('filename').textContent=i.name;$('size').textContent=i.img.naturalWidth+' × '+i.img.naturalHeight;
-  fitCanvas();histogram(canvas);updateButtons();
+  $('filename').textContent=i.name;const size=geometrySize(i.img,i.settings);
+  $('size').textContent=size.width+' × '+size.height;
+  fitCanvas();if(!draggingTone)histogram(canvas);updateButtons();
   if(mode==='edit'&&tool==='hand')$('modeBadge').textContent=Math.max(canvas.width,canvas.height)+'px 预览';
 }
 function fitCanvas(){
   const c=$('canvas'),area=$('canvasArea');if(!c.width||!area.clientWidth)return;
   const i=current();const full=i?geometrySize(i.img,i.settings):{width:c.width,height:c.height};
-  const scale=zoom==='fit'?Math.min((area.clientWidth-24)/c.width,(area.clientHeight-24)/c.height,1):Number(zoom)*full.width/c.width;
-  c.style.width=Math.max(1,c.width*scale)+'px';c.style.height=Math.max(1,c.height*scale)+'px';
+  const scale=zoom==='fit'?Math.min((area.clientWidth-24)/full.width,(area.clientHeight-24)/full.height,1):Number(zoom);
+  c.style.width=Math.max(1,full.width*scale)+'px';c.style.height=Math.max(1,full.height*scale)+'px';
 }
-function geometrySize(img,s){
-  const odd=s.rotation%2;let width=odd?img.naturalHeight:img.naturalWidth,height=odd?img.naturalWidth:img.naturalHeight;
-  if(s.crop!=='original'){const [a,b]=s.crop.split(':').map(Number),ratio=a/b;if(ratio){if(width/height>ratio)width=Math.round(height*ratio);else height=Math.round(width/ratio)}}
-  return {width,height};
-}
+function geometrySize(img,s){const {width,height}=CropMath.pixels(img,s);return {width,height}}
 function histogram(c){
   const h=$('histogram'),ctx=h.getContext('2d'),tmp=document.createElement('canvas');tmp.width=128;tmp.height=64;
   const t=tmp.getContext('2d');t.drawImage(c,0,0,128,64);const d=t.getImageData(0,0,128,64).data,bins=new Array(64).fill(0);
@@ -291,6 +313,9 @@ $('presetFile').onchange=async e=>{
       if(p.zones&&typeof sanitizeZones==='function')item.zones=sanitizeZones(p.zones);
       if(p.extra&&typeof safeCurves==='function')item.extra={curves:safeCurves(p.extra.curves),masks:safeMasks(p.extra.masks)};
       if(p.extra&&typeof safeFine==='function')item.extra.fine=safeFine(p.extra.fine);
+      if(p.extra?.shape)item.extra.shape=safeShape(p.extra.shape);
+      if(p.extra?.pro)item.extra.pro=safePro(p.extra.pro);
+      if(p.extra?.aiAdjust)item.extra.aiAdjust=safeAIAdjust(p.extra.aiAdjust);
       if(p.extra?.fineProtect)item.extra.fineProtect={hair:!!p.extra.fineProtect.hair,makeup:!!p.extra.fineProtect.makeup};
       if(p.extra?.colorWork&&typeof safeColorWork==='function')item.extra.colorWork=safeColorWork(p.extra.colorWork);
       if(Array.isArray(p.extra?.colorEditor)&&typeof cpSafeEditors==='function')item.extra.colorEditor=cpSafeEditors(p.extra.colorEditor);
@@ -366,7 +391,14 @@ function renderPanel(){
     toolButtons(p,[['清除修复点',()=>{if(!i)return;snapshot();i.settings.spots=[];schedule()}]]);
   }
 }
-function rotate(n){const i=current();if(!i)return;snapshot();i.settings.rotation=(i.settings.rotation+n+4)%4;i.settings.spots=[];i.settings.warps=[];i.settings.zones={};i.settings.masks=[];i.settings.fine={};delete i.settings.people;delete i.settings.personIndex;mode='edit';renderPanel();schedule()}
+function rotate(n){
+  const i=current();if(!i)return;
+  snapshot(i);
+  const s=i.settings;
+  if(s.crop==='free')s.cropBox=CropMath.rotate(CropMath.snap(i.img,s),n);
+  s.rotation=(s.rotation+n+4)%4;
+  resetGeometryEdits(s);clearPreset(i);mode='edit';refresh();
+}
 $('import').onclick=()=>$('file').click();
 async function importFiles(files){
   let added=0;
@@ -395,7 +427,7 @@ $('undo').onclick=undo;$('redo').onclick=redo;
 $('reset').onclick=()=>{const i=current();if(!i)return;snapshot();i.settings=defaults();clearPreset(i);mode='edit';tool='none';refresh();toast('已重置当前照片')};
 $('compare').onclick=()=>{mode=mode==='original'?'edit':'original';schedule();updateButtons()};
 $('split').onclick=()=>{mode=mode==='split'?'edit':'split';schedule();updateButtons()};
-$('zoom').onchange=e=>{zoom=e.target.value;fitCanvas();schedule()};
+$('zoom').onchange=e=>{zoom=e.target.value;fitCanvas();refineZoom()};
 const zoomSteps=['fit','0.5','1','2'];
 function stepZoom(n){
   const index=zoomSteps.indexOf(zoom);
@@ -404,7 +436,7 @@ function stepZoom(n){
     const value=Number(zoom),steps=['0.5','1','2'];
     zoom=n>0?(steps.find(v=>Number(v)>value)||'2'):(steps.reverse().find(v=>Number(v)<value)||'fit');
   }
-  $('zoom').value=zoom;fitCanvas();schedule();
+  $('zoom').value=zoom;fitCanvas();refineZoom();
 }
 $('zoomIn').onclick=()=>stepZoom(1);$('zoomOut').onclick=()=>stepZoom(-1);
 new ResizeObserver(()=>fitCanvas()).observe($('canvasArea'));

@@ -20,7 +20,7 @@ Object.assign(iconPaths,{
   sync:'<rect x="2" y="7" width="15" height="13" rx="2"/><path d="M7 6V3h15v13h-4M3 17l6-6 7 7"/>'
 });
 const homePage=el(document.body,'section','gy-home'),homeAside=el(homePage,'aside','home-aside'),homeMain=el(homePage,'main','home-main');
-const homeTitle=el(homeAside,'h1');el(homeTitle,'em','', '✳');el(homeTitle,'span','','光屿修图');
+const homeTitle=el(homeAside,'h1');const homeLogo=el(homeTitle,'img','gy-app-icon');homeLogo.src='./assets/icon.png';homeLogo.alt='';el(homeTitle,'span','','光屿修图');
 const projectSearch=el(document.querySelector('.topbar'),'input','home-search');projectSearch.placeholder='⌕   搜索所有项目';
 const brand=document.querySelector('.brand');brand.replaceChildren();action(brand,'主页',()=>goHome(),'home');action(brand,'光屿助手',assistantPanel,'spark');
 const galleryPage=el(document.body,'section','gy-gallery');
@@ -103,6 +103,7 @@ function saveNow(){
   return saveQueue;
 }
 function releasePhotos(){
+  previewPhoto=null;previewBases.clear();portraitFrames.length=0;draggingTone=false;clearTimeout(settlePreview);
   for(const i of items)if(i.src.startsWith('blob:'))URL.revokeObjectURL(i.src);
   items=[];selected.clear();active=0;lastStored='';projectId='';projectName='';projectKind='照片';owner='我创建的';
   mode='edit';tool='hand';zoom='fit';maskPreview=false;maskId=null;photoFilter='all';filter.value='all';
@@ -208,11 +209,38 @@ function collage(){
   control(body,'collage-gap','间距',0,60,gap,v=>{gap=v;draw()},false);draw();
   button(body,'加入图库',()=>canvas.toBlob(blob=>{d.close();receiveFiles([new File([blob],'拼贴.jpg',{type:blob.type})],false,openGallery)},'image/jpeg',.95)).className='primary';
 }
+const localEditTool=(name,kind,icon='spark')=>[name,icon,()=>withPhoto(()=>openRepair(false,kind))];
 const quickTools=[
- ['极简解构拼贴','grid',collage],['圣诞暖光','spark',()=>withPhoto(()=>{studioSet(s=>s.layers.push({name:'暖白柔光',amount:70}));setRail('creative')})],
- ['发量调整','portrait',()=>withPhoto(()=>quickPortrait(G8,'发量'))],['颅顶调整','portrait',()=>withPhoto(()=>quickPortrait(G8,'颅顶'))],
- ['祛双下巴','portrait',()=>withPhoto(()=>quickPortrait(G1,'双下巴'))],['智能补光','spark',()=>withPhoto(cpCalibrate)],
- ['画质增强','sliders',()=>withPhoto(()=>{setRail('color');cpNavigate('细节')})],['智能消除','bandage',()=>withPhoto(()=>eraseButton.click())],
+ ['AI 面部重绘','portrait',()=>withPhoto(()=>openRedraw())],
+ ['祛除面部阴影','spark',()=>withPhoto(()=>openRedraw('deShadow'))],['柔化阴影','spark',()=>withPhoto(()=>openRedraw('softShadow'))],
+ ['AI 全身肤色统一','portrait',()=>withPhoto(openTone)],['AI 祛路人','spark',()=>withPhoto(openPassers)],['AI 超清','spark',()=>withPhoto(openClarity)],['AI 老照片修复','spark',()=>withPhoto(openRestore)],
+ ['极简解构拼贴','grid',collage],localEditTool('圣诞雪景特辑','christmas'),
+ localEditTool('AI 补缺发','hair','portrait'),localEditTool('头发反重力','volume','portrait'),
+ localEditTool('AI 祛双下巴','chin','portrait'),['AI 补光','spark',()=>withPhoto(()=>openRedraw('light'))],
+ localEditTool('冬日雪景','snow'),localEditTool('场景增强','scene'),
+ ['AI 点修','bandage',()=>withPhoto(()=>openRepair(true))],localEditTool('创成式填充','fill'),
+ ['AI 精修','portrait',()=>withPhoto(launchStudioFace)],['一键精修','portrait',()=>withPhoto(aiStudioRetouch)],
+ localEditTool('衣物祛皱','fabric'),localEditTool('AI 祛颈纹','neck'),localEditTool('祛碎发','stray'),
+ localEditTool('AI 祛眼袋','eye'),localEditTool('牙齿美化','teeth'),localEditTool('AI 祛痘祛斑','skin'),
+ ['画质增强','sliders',()=>withPhoto(openClarity)],['智能消除','bandage',()=>withPhoto(()=>eraseButton.click())],
+ localEditTool('闭眼修复','openEyes'),
+ localEditTool('直视镜头','gaze'),
+ localEditTool('眼镜祛反光','glasses'),
+ localEditTool('AI 完美表情','smile'),
+ localEditTool('AI 补刘海','bangs'),
+ localEditTool('AI 妆容修整','makeup'),
+ localEditTool('AI 祛法令纹','folds'),
+ localEditTool('AI 祛油光','oil'),
+ localEditTool('AI 手部精修','hand'),
+ localEditTool('AI 脚部精修','feet'),
+ localEditTool('AI 瘦手臂','arms'),
+ localEditTool('AI 祛纹身','tattoo'),
+ localEditTool('AI 祛体毛','bodyHair'),
+ localEditTool('AI 背景修复','repairBG'),
+ ...['露齿笑','抿嘴笑','闭合嘴巴'].map((name,n)=>[name,'portrait',()=>withPhoto(()=>openRedraw(['grin','closedSmile','closeLips'][n]))]),
+ localEditTool('AI 补草地','grass'),localEditTool('AI 布景','studio'),localEditTool('沙滩美化','beach'),
+ localEditTool('智能道具修复','prop'),localEditTool('场景特效','special'),localEditTool('春日樱花','spring'),
+ localEditTool('夏日晴空','summer'),localEditTool('秋天落叶','autumn'),
  ['大师级色彩','palette',()=>withPhoto(cpMaster)],['Coser 专区','spark',()=>withPhoto(()=>setRail('cos'))]
 ];
 function showTools(){
@@ -293,7 +321,7 @@ function drawHome(){
     quickTools.forEach(([name,ic,fn],n)=>{
       const b=action(strip,name,fn,ic);
       const covers=projectList.filter(m=>!m.deleted).flatMap(m=>m.covers);
-      el(b,'img').src=covers[n%covers.length]||current()?.src||window.lumaSample;
+      const cover=el(b,'img');cover.alt='';cover.loading='lazy';cover.src=covers[n%covers.length]||current()?.src||window.lumaSample;
     });
     const scroll=dir=>strip.scrollBy({left:dir*Math.max(256,Math.floor(strip.clientWidth/256)*256),behavior:'smooth'});
     const prev=button(wrap,'‹',()=>scroll(-1)),next=button(wrap,'›',()=>scroll(1));
@@ -530,15 +558,16 @@ function phoneTab(v){
   for(const b of phoneCategories.children)b.classList.toggle('active',b.textContent===v);
   if(v==='预设'||v==='滤镜'){
     const head=cpRow(phoneTray,'phone-filter'),cards=cpRow(phoneTray,'phone-options');
-    const list=v==='滤镜'?builtins.filter(p=>p.category==='色彩'):phoneFilter==='我的'?personal:phoneFilter==='最新'?[...personal,...builtins].reverse():builtins.filter(p=>phoneFilter==='热门'||p.category===phoneFilter);
+    const recipes=[...(typeof studioPick==='function'?studioRecipes:[]),...builtins];
+    const list=v==='滤镜'?recipes.filter(p=>p.category==='色彩'):phoneFilter==='我的'?personal:phoneFilter==='最新'?[...personal,...recipes].reverse():recipes.filter(p=>phoneFilter==='热门'||p.category===phoneFilter);
     const i=current();if(!i)return;
-    button(head,'⊘',()=>{if(i.base){i.strength=0;blendPreset(i);clearPreset(i);refresh()}});
+    button(head,'⊘',()=>{if(i.base){snapshot(i);i.strength=0;blendPreset(i);clearPreset(i);refresh()}});
     if(v==='预设')for(const f of ['我的','热门','最新','人像','色彩','Coser'])button(head,f,()=>{phoneFilter=f;phoneTab(v)},phoneFilter===f);
     else button(head,'胶片模拟',()=>{document.body.dataset.phone='details';setRail('match')});
     button(head,'＋',()=>$('savePreset').click());button(head,'选库',openLibrary);
     for(const p of list){
-      const b=button(cards,p.name,()=>{applyPreset(p);phoneTab(v)},i.presetId===p.id);
-      b.prepend(cpPreview(i,{...i.settings,...p.values,develop:p.extra?.develop||i.settings.develop},128));
+      const b=button(cards,p.name,async()=>{if(p.group)await studioPick(p);else applyPreset(p);if(i===current())phoneTab(v)},i.presetId===p.id);
+      b.prepend(cpPreview(i,{...i.settings,...p.values,...p.color,develop:p.extra?.develop||i.settings.develop},128));
     }
     if(!list.length)button(cards,'保存当前预设',()=>$('savePreset').click());
   }else{
@@ -554,7 +583,7 @@ function phoneHome(){
   const banner=cpRow(homeMain,'phone-banner');el(banner,'strong','','照片记录');el(banner,'small','','光屿  ·  你的影像手记');
   action(banner,'我的',projectControls,'user');button(banner,'去拼贴',collage);
   const tools=cpRow(homeMain,'phone-quick');
-  for(const [name,icon,fn] of [['批量修图','sync',()=>choosePhotos(true,openGallery)],['画质增强','spark',quickTools[6][2]],['朋友圈速拼','grid',collage],['闪光出片','camera',quickTools[5][2]],['相机','camera',mobilePhoto]])action(tools,name,fn,icon);
+  for(const [name,icon,fn] of [['批量修图','sync',()=>choosePhotos(true,openGallery)],['画质增强','spark',quickTools.find(t=>t[0]==='画质增强')[2]],['朋友圈速拼','grid',collage],['闪光出片','camera',()=>withPhoto(cpCalibrate)],['相机','camera',mobilePhoto]])action(tools,name,fn,icon);
   const start=cpRow(homeMain,'phone-start');action(start,'开始修图',()=>choosePhotos(true),'plus');action(start,'相机',mobilePhoto,'camera');
   button(homeMain,'最近修图    ›',()=>goHome('本地项目')).className='phone-label';
   const recents=cpRow(homeMain,'phone-recent');
@@ -577,22 +606,46 @@ function beginLibrary(){
 // Fast previews while dragging. The full renderer always runs when the gesture ends.
 let fastPreview=true,draggingTone=false,rgbFrame=0;
 const liveButton=button(studioRight,'实时调色',()=>{
-  fastPreview=!fastPreview;liveButton.textContent=fastPreview?'实时调色':'全效果';
+  fastPreview=!fastPreview;draggingTone=false;clearTimeout(settlePreview);liveButton.textContent=fastPreview?'实时调色':'全效果';
   liveButton.classList.toggle('active',fastPreview);schedule();
 },true);
 liveButton.id='gyLive';liveButton.title='拖动时使用较小的预览，松开后恢复清晰度';studioRight.prepend(liveButton);
-$('panel').addEventListener('pointerdown',e=>{if(e.target.matches('input[type=range]')&&fastPreview)draggingTone=true},true);
-for(const type of ['pointerup','pointercancel'])document.addEventListener(type,()=>{if(draggingTone){draggingTone=false;schedule()}},true);
+let settlePreview;
+function finishPreview(){
+  clearTimeout(settlePreview);
+  settlePreview=setTimeout(()=>{if(draggingTone){draggingTone=false;schedule()}},70);
+}
+function bindPreviewSliders(root){
+root.addEventListener('pointerdown',e=>{
+  if(!fastPreview||!e.target.closest('input[type=range],canvas,.cp-editor-ring,.cp-wheel,svg'))return;
+  clearTimeout(settlePreview);draggingTone=true;
+},true);
+root.addEventListener('input',e=>{
+  if(fastPreview&&e.target.matches('input[type=range]')&&!e.target.matches(':active')){
+    draggingTone=true;finishPreview();
+  }
+},true);
+}
+bindPreviewSliders($('panel'));
+for(const type of ['pointerup','pointercancel','blur'])window.addEventListener(type,e=>{
+  if(draggingTone&&(type!=='blur'||e.target===window))finishPreview();
+},true);
 const normalLimit=previewLimit;
-previewLimit=img=>draggingTone?Math.min(normalLimit(img),900):normalLimit(img);
+const livePortraitEdge=1320;
+previewLimit=img=>draggingTone?Math.min(normalLimit(img),rail==='portrait'?livePortraitEdge:880):normalLimit(img);
+const qualityMenu=el($('drop'),'select','gy-preview-quality');
+qualityMenu.setAttribute('aria-label','预览画质');
+qualityMenu.title='仅影响预览，导出仍可选原尺寸';
+for(const [name,n] of [['流畅',2000],['标准',3000],['高清',4000]])qualityMenu.add(new Option(name+' · '+n+'px',n));
+qualityMenu.value=String(previewQuality);
+qualityMenu.onchange=()=>{
+  previewQuality=+qualityMenu.value;
+  try{localStorage.setItem('gy-preview-edge',qualityMenu.value)}catch{}
+  previewBases.clear();portraitFrames.length=0;schedule();
+};
+qualityMenu.onpointerdown=e=>e.stopPropagation();
 $('canvas').addEventListener('pointermove',e=>{
   if(cpPickMode||!['color','finish'].includes(rail)||e.buttons||e.pointerType==='touch')return;
   cancelAnimationFrame(rgbFrame);rgbFrame=requestAnimationFrame(()=>cpSampleLabel(cpPointSample(e)));
 });
 $('canvas').addEventListener('pointerleave',()=>{cancelAnimationFrame(rgbFrame);if(current()&&!cpPickMode)cpUpdateMeta(current())});
-const annual=button(document.querySelector('.top-actions'),'年度回顾',()=>{
-  const {body}=cpModal('年度回顾'),year=new Date().getFullYear(),list=projectList.filter(m=>!m.deleted&&new Date(m.time).getFullYear()===year);
-  el(body,'h2','',year+'  ·  光屿影像记录');
-  cpNote(body,'本机今年更新的 '+list.length+' 个项目中，共有 '+list.reduce((n,m)=>n+m.count,0)+' 张照片，已修 '+list.reduce((n,m)=>n+m.edited,0)+' 张。');
-  const covers=cpRow(body,'phone-recent');for(const m of list)el(covers,'img').src=m.covers[0];
-});annual.id='annual';$('projectOpen').before(annual);

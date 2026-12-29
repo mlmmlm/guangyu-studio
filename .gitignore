@@ -7,10 +7,11 @@ android/
 outputs/*
 !outputs/.gitkeep
 
-assets/repair/
 ios/App/App/public/
 ios/App/App/capacitor.config.json
 ios/App/App/config.xml
 **/xcuserdata/
 **/.build/
 *.log
+
+/desktop/bin/

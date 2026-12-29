@@ -1,6 +1,6 @@
 {
   "name": "luma-studio",
-  "version": "0.1.0",
+  "version": "17.0.0",
   "private": true,
   "description": "光屿修图工作台",
   "main": "desktop/main.cjs",
@@ -10,8 +10,9 @@
     "build:web": "node mobile/build.cjs",
     "build:desktop": "electron-builder",
     "mobile:sync": "npm run build:web && cap sync",
-    "setup:repair": "node scripts/prepare-repair.cjs",
-    "test": "node --test tests/*.test.cjs"
+    "test": "node --test tests/*.test.cjs",
+    "prebuild:desktop": "node scripts/build-people.cjs",
+    "predesktop": "node scripts/build-people.cjs"
   },
   "dependencies": {
     "@capacitor/core": "^7.0.0",
@@ -24,8 +25,7 @@
     "@capacitor/ios": "^7.0.0",
     "electron": "^35.0.0",
     "electron-builder": "^26.0.0",
-    "esbuild": "^0.25.0",
-    "onnxruntime-web": "1.22.0"
+    "esbuild": "^0.25.0"
   },
   "build": {
     "appId": "studio.luma.editor",
@@ -34,6 +34,10 @@
       "index.html",
       "style.css",
       "skin-detail.js",
+      "crop.js",
+      "patch-math.js",
+      "hair-candidates.js",
+      "visual-analysis.js",
       "app.js",
       "studio.js",
       "advanced.js",
@@ -63,6 +67,8 @@
       "capture.js",
       "library.css",
       "desktop/preload.cjs",
+      "desktop/ai-engine.cjs",
+      "desktop/klein-manifest.json",
       "desktop/folder.cjs",
       "ui.css",
       "sample.js",
@@ -72,20 +78,38 @@
       "manifest.webmanifest",
       "sw.js",
       "package.json",
-      "repair-worker.js",
-      "repair.js"
+      "repair.js",
+      "portrait-studio.js",
+      "face-brush.js",
+      "detail-weights.js",
+      "scene-engine.js",
+      "scene-tools.js",
+      "redraw-engine.js",
+      "redraw.js",
+      "desktop/people.cjs"
     ],
     "mac": {
       "target": "dmg",
       "extendInfo": {
         "NSCameraUsageDescription": "连接相机并将拍摄的照片添加到光屿项目。"
-      }
+      },
+      "extraResources": [
+        {
+          "from": "desktop/bin/guangyu-people",
+          "to": "guangyu-people"
+        }
+      ],
+      "icon": "desktop/icons/guangyu.png"
     },
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "desktop/icons/guangyu.ico"
     },
-    "asarUnpack": [
-      "assets/repair/**"
-    ]
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Guangyu-Setup-${version}-${arch}.${ext}",
+      "createDesktopShortcut": true
+    }
   }
 }

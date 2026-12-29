@@ -32,7 +32,7 @@ function enqueueCapture(file){
     const i=items.at(-1);
     if(cameraState.rename)i.name=cameraState.prefix+'-'+String(cameraState.counter++).padStart(4,'0')+'.'+file.name.split('.').pop();
     if(cameraState.effect==='同步上一张'&&prev){
-      const {aiFaces,aiBody,aiGeometry,people,aiMaskStrokes,spots,warps,erase,repairs,masks,...settings}=prev.settings;
+      const {aiFaces,aiBody,aiGeometry,people,aiMaskStrokes,spots,warps,faceBrush,erase,repairs,masks,...settings}=prev.settings;
       i.settings=safeSettings({...clone(settings),spots:[]});
     }
     if(cameraState.effect==='预设'){

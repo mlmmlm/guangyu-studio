@@ -72,9 +72,7 @@ renderImage=function(c,img,s,limit=0,raw=false){
   const faces=(s.aiFaces||[]).filter((f,n)=>f?.face&&(v.person<0||v.person===n));if(!faces.length)return;
   const values=shapeLooks.find(l=>l[0]===v.name)[1],o={};
   for(const k in values)o[k]=values[k]*v.amount/100;
-  const ctx=c.getContext('2d',{willReadFrequently:true}),im=ctx.getImageData(0,0,c.width,c.height);
-  for(const f of faces)proWarp(im.data,c.width,c.height,f,{slim:0,vchin:0,eyes:0,nose:0,...o});
-  ctx.putImageData(im,0,0);
+  for(const f of faces)proWarpCanvas(c,f,o);
 };
 const safeBeforeShape=safeSettings;
 safeSettings=function(s){const out=safeBeforeShape(s),v=safeShape(s?.shape);if(v)out.shape=v;return out};

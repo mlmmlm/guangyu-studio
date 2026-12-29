@@ -2,7 +2,7 @@
 const aiCache=new WeakMap(), aiJobs=new WeakMap();
 let aiRuntime,aiFace,aiSegment,aiHair,aiHands,aiPose,aiBodyRuntime,aiStatus='未加载模型';
 const aiAsset=p=>new URL('./assets/ai/'+p,document.baseURI).href;
-const aiGeometry=s=>String(s.rotation||0)+'/'+(s.crop||'original');
+const aiGeometry=s=>String(s.rotation||0)+'/'+(s.crop||'original')+(s.crop==='free'?JSON.stringify(s.cropBox):'');
 async function aiInit(){
   if(!aiRuntime)aiRuntime=(async()=>{
     const v=window.LumaVision;
@@ -10,7 +10,7 @@ async function aiInit(){
     const files=await v.FilesetResolver.forVisionTasks(aiAsset('wasm'));
     aiFace=await v.FaceLandmarker.createFromOptions(files,{
       baseOptions:{modelAssetPath:aiAsset('face_landmarker.task'),delegate:'CPU'},
-      runningMode:'IMAGE',numFaces:12
+      runningMode:'IMAGE',numFaces:12,outputFaceBlendshapes:true
     });
     aiSegment=await v.ImageSegmenter.createFromOptions(files,{
       baseOptions:{modelAssetPath:aiAsset('selfie_multiclass.tflite'),delegate:'CPU'},
@@ -47,6 +47,14 @@ function aiBodyRegions(input,faces){
   const poses=aiPose.detect(input).landmarks||[];
   const hands=aiHands.detect(input).landmarks||[];
   const clean=p=>({x:aiClamp(p.x),y:aiClamp(p.y),v:Math.max(0,Math.min(1,p.visibility??1))});
+  if(!faces.length){
+    // A cropped hand or a person seen from behind can still have valid landmarks.
+    const pose=poses.slice().sort((a,b)=>b.reduce((s,p)=>s+(p.visibility||0),0)-a.reduce((s,p)=>s+(p.visibility||0),0))[0];
+    if(!pose&&!hands.length)return [];
+    return [{pose:(pose||[]).map(clean),hands:hands.map(h=>{
+      const points=h.map(clean);return {points,box:aiHandBox(points)};
+    })}];
+  }
   const result=faces.map(()=>({pose:[],hands:[]}));
   const nearest=(x,y,centers)=>centers.reduce((best,p,n)=>{
     const dist=(p.x-x)**2+(p.y-y)**2;return dist<best.dist?{n,dist}:best;
@@ -93,6 +101,7 @@ function aiFaceRegions(points){
   for(const type of ['eyes','brows','cheeks']){
     out[type]=aiSets[type].map(ids=>aiBox(points,ids)).filter(Boolean).sort((a,b)=>a.x-b.x);
   }
+  out.noseBase=[98,2,327].map(n=>({x:points[n].x,y:points[n].y}));
   out.outline=aiSets.outline.map(n=>({x:points[n].x,y:points[n].y}));
   const polygon=ids=>ids.map(n=>points[n]).filter(Boolean).map(p=>({x:p.x,y:p.y}));
   const eyeIds=[[33,246,161,160,159,158,157,173,133,155,154,153,145,144,163,7],
@@ -105,18 +114,26 @@ function aiFaceRegions(points){
   out.mouth=[78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95].map(n=>({x:points[n].x,y:points[n].y}));
   return out;
 }
+// MediaPipe single-channel category masks require aligned scanlines.
+function aiAlignedImage(source,limit){
+  const k=Math.min(1,limit/Math.max(source.width,source.height));
+  const w=4*Math.max(1,Math.round(source.width*k/4)),h=Math.max(1,Math.round(source.height*k));
+  if(source.width===w&&source.height===h)return source;
+  const c=newCanvas(w,h);c.getContext('2d').drawImage(source,0,0,w,h);
+  return c;
+}
 async function aiAnalyze(i,force=false){
   if(!i)return;
   const key=aiGeometry(i.settings);
-  if(!force&&aiCache.get(i)?.key===key)return;
+  if(!force&&aiCache.get(i)?.key===key&&i.settings.aiGeometry===key)return;
   if(aiJobs.has(i))return aiJobs.get(i);
   const job=(async()=>{
     aiStatus='正在加载并分析…';if(current()===i)renderPanel();
     try{
       await aiInit();
       if(aiGeometry(i.settings)!==key)return;
-      const input=geometry(i.img,i.settings,1536);
-      const faces=aiFace.detect(input).faceLandmarks||[];
+      const input=aiAlignedImage(geometry(i.img,i.settings,1536),1536);
+      const resultFace=aiFace.detect(input),faces=resultFace.faceLandmarks||[];
       const segmentation=aiSegment.segment(input);
       const mask=segmentation.categoryMask;
       if(!mask)throw Error('未返回人物分割');
@@ -137,15 +154,25 @@ async function aiAnalyze(i,force=false){
         }catch(e){console.warn('Hair refinement skipped:',e)}
       }
       if(aiGeometry(i.settings)!==key)return;
-      const regions=faces.map(aiFaceRegions).sort((a,b)=>b.face.rx*b.face.ry-a.face.rx*a.face.ry);
+      const regions=faces.map((landmarks,index)=>{
+        const region=aiFaceRegions(landmarks);
+        const scores=resultFace.faceBlendshapes?.[index]?.categories;
+        if(scores){
+          // Blendshapes follow anatomical left/right. The first eye
+          // contour in the face mesh is the subject's right eye.
+          region.blink=['eyeBlinkRight','eyeBlinkLeft'].map(name=>scores.find(s=>s.categoryName===name)?.score??0);
+        }
+        return region;
+      }).sort((a,b)=>b.face.rx*b.face.ry-a.face.rx*a.face.ry);
       const s=i.settings;
       if(s.aiGeometry&&s.aiGeometry!==key)delete s.aiMaskStrokes;
-      s.aiFaces=regions;
       try{
         await aiBodyInit();
         if(aiGeometry(i.settings)!==key)return;
         s.aiBody=aiBodyRegions(input,regions);
       }catch(e){console.warn('Body landmarks unavailable:',e);delete s.aiBody}
+      if(i.settings!==s||aiGeometry(s)!==key)return;
+      s.aiFaces=regions;
       aiCache.set(i,{key,w:mw,h:mh,labels});
       s.aiGeometry=key;
       // Preserve existing edits when the same geometry is analyzed again.
@@ -171,7 +198,13 @@ async function aiAnalyze(i,force=false){
     }
   })();
   aiJobs.set(i,job);
-  try{await job}finally{aiJobs.delete(i);if(current()===i)renderPanel()}
+  try{await job}finally{
+    aiJobs.delete(i);
+    if(current()===i){
+      renderPanel();
+      if(aiGeometry(i.settings)!==key)schedule();
+    }
+  }
 }
 // Face-aware positions are used until the user manually places a region.
 const aiOriginalBounds=fineBounds;
@@ -182,14 +215,16 @@ fineBounds=function(c,s,d,key,e){
   if(!f?.face)return aiOriginalBounds(c,s,d,key,e);
   let box=f.face;
   const name=d.name,side=name.endsWith('右')?1:0;
-  if(d.group===G6&&!d.side&&/红血丝|眼白|眼镜/.test(name)&&f.eyes?.length===2){
+  if(d.group===G6&&!d.side&&/红血丝|眼白|眼镜|红眼/.test(name)&&f.eyes?.length===2){
     const [a,b]=f.eyes,l=Math.min(a.x-a.rx,b.x-b.rx),r=Math.max(a.x+a.rx,b.x+b.rx);
     box={x:(l+r)/2,y:(a.y+b.y)/2,rx:(r-l)/2,ry:Math.max(a.ry,b.ry)*1.4};
   }else if(/眼|眼睛|眼白|眼镜/.test(name)||d.group===G6){
     box=f.eyes[side]||box;
     if(/眼周|眼袋|黑眼圈/.test(name))box={...box,y:box.y+box.ry*.8,rx:box.rx*1.25,ry:box.ry*1.4};
   }else if(/眉/.test(name)){box=f.brows[side]||box}
-  else if(/鼻/.test(name)){box=f.nose||box}
+  else if(name==='祛鼻孔瑕疵'&&f.nose){
+    const n=f.nose;box={...n,y:n.y+.84*n.ry,rx:n.rx*1.23,ry:n.ry*.5};
+  }else if(/鼻/.test(name)){box=f.nose||box}
   else if(/唇|嘴|牙|龈|人中/.test(name)){box=f.lips||box}
   else if(/脸颊|颧|法令/.test(name)){box=f.cheeks[side]||box}
   else if(/下颌|下巴|颌面|木偶/.test(name)){box=f.jaw||box}
@@ -226,6 +261,19 @@ function aiApply(c,s){
   const seg=aiEditedSegment(s);
   if(!seg||seg.key!==aiGeometry(s))return;
   const ctx=c.getContext('2d',{willReadFrequently:true}),w=c.width,h=c.height;
+  const faceSkin=(s.aiFaces||[]).some(f=>f?.face);
+  if(faceSkin&&(a.smooth||a.acne)){
+    for(const [j,f] of s.aiFaces.entries())if(f?.face){
+      const pro=s.proPerson==null||s.proPerson===j?s.pro||{}:{};
+      const fine=d=>s.fine?.[j+':'+fineGroups[d[0]].find(x=>x.name===d[1]).id]?.value||0;
+      const smooth=Math.max(0,(a.smooth||0)-Math.max(pro.smooth||0,fine([G2,'质感磨皮']),fine([G2,'高低频磨皮（脸部）'])));
+      const blemish=Math.max(0,(a.acne||0)-Math.max(pro.blemish||0,fine([G1,'祛斑祛痘'])));
+      if(smooth||blemish)proApplySkin(c,s,{smooth,blemish,texture:63},seg,[f]);
+    }
+  }
+  const otherAdjustments=aiFields.some(([k])=>k!=='smooth'&&k!=='acne'&&a[k]);
+  const needsSkin=(a.smooth||a.acne)&&(!faceSkin||seg.labels.includes(2));
+  if(!otherAdjustments&&!needsSkin)return;
   const im=ctx.getImageData(0,0,w,h),d=im.data;
   const lips=(s.aiFaces||[]).map(f=>f.lips).filter(Boolean);
   const eyes=(s.aiFaces||[]).flatMap(f=>[...(f.eyes||[]),...(f.brows||[])]);
@@ -238,24 +286,18 @@ function aiApply(c,s){
     }
     return inside;
   }
-  if(a.smooth||a.acne){
-    const pro=s.pro||{};
-    // Only apply the extra strength when both automatic tools are enabled.
-    const smooth=Math.max(0,(a.smooth||0)-(pro.smooth||0));
-    const acne=Math.max(0,(a.acne||0)-(pro.blemish||0));
+  if(needsSkin){
     const faces=s.aiFaces||[];
     const faceWidth=faces[0]?.face?.rx*2*w||w*.35;
     skinRetouchImageData(im,(a.smooth||0)/100,(a.acne||0)/100,(x,y)=>{
       const mx=Math.min(seg.w-1,Math.floor(x*seg.w/w)),my=Math.min(seg.h-1,Math.floor(y*seg.h/h));
       const label=seg.labels[my*seg.w+mx];
       if(label!==2&&label!==3)return 0;
-      if(label===3&&(pro.smooth||pro.blemish)&&faces.some((f,n)=>f.face&&(s.proPerson==null||s.proPerson===n)&&inBox(x/w,y/h,f.face,1.05))){
-        if(lips.some(z=>inBox(x/w,y/h,z,1.3))||eyes.some(z=>inBox(x/w,y/h,z,1.5)))return 0;
-        return Math.max(smooth/Math.max(1,a.smooth||0),acne/Math.max(1,a.acne||0));
-      }
+      if(label===3&&faceSkin)return 0;
       if(label===3&&(lips.some(z=>inBox(x/w,y/h,z,1.3))||eyes.some(z=>inBox(x/w,y/h,z,1.5))))return 0;
       return 1;
     },faceWidth);
+    if(!otherAdjustments){ctx.putImageData(im,0,0);return}
   }
   for(let y=0,n=0;y<h;y++)for(let x=0;x<w;x++,n+=4){
     const mx=Math.min(seg.w-1,Math.floor(x*seg.w/w)),my=Math.min(seg.h-1,Math.floor(y*seg.h/h));
@@ -320,7 +362,11 @@ const beforeAIAnalyze=aiAnalyze;
 // Associate masks with settings, including after undo or project restoration.
 aiAnalyze=async function(i,force=false){
   await beforeAIAnalyze(i,force);
-  const seg=aiCache.get(i);if(seg&&seg.key===aiGeometry(i.settings)){aiImageCache.set(i.settings,seg);schedule()}
+  const seg=aiCache.get(i);
+  if(seg&&seg.key===aiGeometry(i.settings)){
+    aiImageCache.set(i.settings,seg);
+    if(current()===i)schedule();
+  }
 };
 const safeBeforeAI=safeSettings;
 safeSettings=function(s){
@@ -335,7 +381,7 @@ safeSettings=function(s){
   if(Array.isArray(s?.aiFaces))out.aiFaces=s.aiFaces.slice(0,12).filter(f=>f?.face).map(f=>{
     const box=b=>b&&[b.x,b.y,b.rx,b.ry].every(Number.isFinite)?{x:aiClamp(b.x),y:aiClamp(b.y),rx:Math.max(.004,Math.min(1,b.rx)),ry:Math.max(.004,Math.min(1,b.ry))}:null;
     const poly=p=>Array.isArray(p)?p.slice(0,50).filter(v=>Number.isFinite(v?.x)&&Number.isFinite(v?.y)).map(v=>({x:aiClamp(v.x),y:aiClamp(v.y)})):undefined;
-    return {face:box(f.face),outline:poly(f.outline),jaw:box(f.jaw),nose:box(f.nose),lips:box(f.lips),lipOutline:poly(f.lipOutline),mouth:poly(f.mouth),
+    return {blink:Array.isArray(f.blink)&&f.blink.length===2&&f.blink.every(Number.isFinite)?f.blink.map(aiClamp):undefined,face:box(f.face),outline:poly(f.outline),jaw:box(f.jaw),nose:box(f.nose),noseBase:poly(f.noseBase),lips:box(f.lips),lipOutline:poly(f.lipOutline),mouth:poly(f.mouth),
       eyes:(f.eyes||[]).slice(0,2).map(box),brows:(f.brows||[]).slice(0,2).map(box),cheeks:(f.cheeks||[]).slice(0,2).map(box),
       eyeOutlines:(f.eyeOutlines||[]).slice(0,2).map(poly),irises:(f.irises||[]).slice(0,2).map(box)};
   });
@@ -416,9 +462,9 @@ schedule=function(){
   scheduleBeforeAI();
   const i=current();if(!i)return;
   const key=aiGeometry(i.settings);
-  if(aiCache.get(i)?.key===key){aiImageCache.set(i.settings,aiCache.get(i));return}
+  if(i.settings.aiGeometry===key&&aiCache.get(i)?.key===key){aiImageCache.set(i.settings,aiCache.get(i));return}
   if(!aiJobs.has(i)){
-    clearTimeout(aiTimer);aiTimer=setTimeout(()=>{if(current()===i&&aiCache.get(i)?.key!==aiGeometry(i.settings))aiAnalyze(i)},450);
+    clearTimeout(aiTimer);aiTimer=setTimeout(()=>{if(current()===i&&(aiCache.get(i)?.key!==aiGeometry(i.settings)||i.settings.aiGeometry!==aiGeometry(i.settings)))aiAnalyze(i)},450);
   }
 };
 
@@ -452,6 +498,7 @@ function aiFineWeight(s,d,c){
   const protectSkin=[G1,G2].includes(d.group)&&
     ['smooth','wrinkle','textureSmooth','frequencySmooth','moisture','blemish','spots','redness'].includes(d.op)&&
     !/眼|唇|鼻孔/.test(d.name);
+  const noses=protectSkin?(s.aiFaces||[]).map(f=>f.nose).filter(Boolean):[];
   const features=protectSkin?(s.aiFaces||[]).flatMap(f=>[...(f.eyes||[]),...(f.brows||[]),f.lips].filter(Boolean)):[];
   const allowed=d.group===G8?(d.op==='flyaway'?[0,1,5]:d.op==='partFill'?[1,3,5]:[1]):[G9,G10].includes(d.group)?[2,3]:d.group===G7&&/眉/.test(d.name)?[1,2,3,5]:[G5,G6].includes(d.group)?[2,3,5]:
     /胡须|体毛/.test(d.name)?[1,2,3]:/眼|唇|鼻孔/.test(d.name)?[2,3,5]:[2,3];
@@ -462,6 +509,12 @@ function aiFineWeight(s,d,c){
     const x0=Math.floor(xx),y0=Math.floor(yy),x1=Math.min(seg.w-1,x0+1),y1=Math.min(seg.h-1,y0+1);
     const tx=xx-x0,ty=yy-y0,has=(a,b)=>allowed.includes(seg.labels[b*seg.w+a])?1:0;
     let weight=(has(x0,y0)*(1-tx)+has(x1,y0)*tx)*(1-ty)+(has(x0,y1)*(1-tx)+has(x1,y1)*tx)*ty;
+    for(const n of noses){
+      const q=((nx-n.x)/(n.rx*1.3))**2+((ny-n.y-.84*n.ry)/(n.ry*.51))**2;
+      weight*=skinRamp(.68,1.5,q);
+    }
+    // A nostril repair may reduce isolated hairs, never lift the dark aperture.
+    if(d.name==='祛鼻孔瑕疵')weight*=skinRamp(48,115,.299*r+.587*g+.114*b);
     for(const f of features){
       const dist=((nx-f.x)/f.rx)**2+((ny-f.y)/f.ry)**2;
       weight*=skinRamp(1.5,3.5,dist);
@@ -476,7 +529,7 @@ function aiFineWeight(s,d,c){
       if(!near)weight=0;
     }
     const faces=s.aiFaces||[];
-    if(d.group===G6&&/亮眼|红血丝|眼白/.test(d.name)){
+    if(d.group===G6&&/亮眼|红血丝|眼白|红眼/.test(d.name)){
       let eye=0,iris=0;
       for(const f of faces){
         for(const p of f.eyeOutlines||[])eye=Math.max(eye,aiPolyWeight(p,nx,ny,c.width,c.height));
@@ -485,7 +538,7 @@ function aiFineWeight(s,d,c){
           iris=Math.max(iris,1-skinRamp(.82,1.18,rad));
         }
       }
-      if(eye>0||iris>0)weight*=/亮眼/.test(d.name)?iris*eye:eye*(1-iris);
+      if(eye>0||iris>0)weight*=/亮眼|红眼/.test(d.name)?iris*eye:eye*(1-iris);
       else if(faces.some(f=>f.eyeOutlines?.length))weight=0;
     }
     if((d.group===G7&&/唇妆/.test(d.name))||(d.group===G5&&/牙齿/.test(d.name))){
@@ -525,7 +578,7 @@ canvasEl.addEventListener('pointermove',e=>{
 for(const event of ['pointerup','pointercancel'])canvasEl.addEventListener(event,e=>{if(aiDrawing?.id===e.pointerId)aiDrawing=null});
 const pngBeforeAI=png;
 png=async function(i){
-  if(aiFields.some(([k])=>i.settings.aiAdjust?.[k])||Object.values(i.settings.fine||{}).some(v=>v.value)||i.settings.aiMaskStrokes?.length){
+  if(i.settings.skinTarget||i.settings.clarity||aiFields.some(([k])=>i.settings.aiAdjust?.[k])||Object.values(i.settings.fine||{}).some(v=>v.value)||i.settings.aiMaskStrokes?.length){
     await aiAnalyze(i);
     const seg=aiImageCache.get(i.settings);
     if(!seg||seg.key!==aiGeometry(i.settings))throw Error('本地分割未完成');

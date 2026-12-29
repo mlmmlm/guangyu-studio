@@ -293,6 +293,7 @@ function safeSettings(s){
   const unit=(v,f)=>Number.isFinite(v)?Math.max(0,Math.min(1,v)):f;
   out.cx=unit(s?.cx,.5);out.cy=unit(s?.cy,.43);
   out.crop=['original','1:1','3:4','4:3','9:16','16:9','2:3'].includes(s?.crop)?s.crop:'original';
+  if(s?.crop==='free'&&CropMath.safe(s.cropBox)){out.crop='free';out.cropBox=CropMath.safe(s.cropBox)}
   out.rotation=[0,1,2,3].includes(s?.rotation)?s.rotation:0;
   out.zones=sanitizeZones(s?.zones);out.curves=safeCurves(s?.curves);out.masks=safeMasks(s?.masks);
   if(Array.isArray(s?.people)){

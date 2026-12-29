@@ -28,3 +28,13 @@ test('missing body landmarks do not place automatic edits on the background',()=
 test('manual placement remains available',()=>{
   assert.equal(bounds({width:1000,height:1000},s,{group:'hands'},'0:f1',{x:.4}),undefined);
 });
+test('new eye and mouth controls use distinct landmark anchors',()=>{
+ const spec=vm.runInContext('landmarkSpec',ctx);
+ const eye=spec(face,{name:'内眼角左',side:'左'},1000,1000);
+ const outer=spec(face,{name:'外眼角左',side:'左'},1000,1000);
+ assert.ok(eye.x>outer.x&&eye.dir===-outer.dir);
+ const upper=spec(face,{name:'丰上唇'},1000,1000),lower=spec(face,{name:'丰下唇'},1000,1000);
+ assert.ok(upper.y<lower.y&&upper.dir===-lower.dir);
+ assert.equal(spec(face,{name:'3D倾斜'},1000,1000).kind,'tilt');
+ assert.ok(!spec(face,{name:'眼瞳大小左'},1000,1000));
+});

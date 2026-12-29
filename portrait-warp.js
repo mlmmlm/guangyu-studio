@@ -1,5 +1,6 @@
 // Inverse displacement fields anchored to detected facial features.
 function portraitWarpSpec(b,d,s,key,w,h){
+  if(d.group===G3&&/^(嘴|眼睛)/.test(d.name))d={...d,group:d.name.startsWith('嘴')?G4:G6};
   const f=s.aiFaces?.[Number(key.split(':')[0])||0];
   if(!f?.face||s.aiGeometry!==aiGeometry(s)||![G3,G4,G6,G9,G10,G11].includes(d.group))return null;
   const face={x:f.face.x*w,y:f.face.y*h,rx:f.face.rx*w,ry:f.face.ry*h};
@@ -20,7 +21,10 @@ function portraitWarpSpec(b,d,s,key,w,h){
         axisX=(pose[11].x+pose[12].x)*w/2;
     }else return null;
   }else if(d.group===G3){
-    if(/鼻/.test(d.name)){
+    if(/眉/.test(d.name)){
+      z={...b,rx:b.rx*1.45,ry:b.ry*1.8};axisX=b.x;
+      kind=d.op==='moveY'?'vertical':d.op==='shrinkY'?'height':'width';
+    }else if(/鼻/.test(d.name)){
       const nose=f.nose;if(!nose)return null;
       z={x:nose.x*w,y:nose.y*h,rx:nose.rx*w*1.8,ry:nose.ry*h*1.5};
       if(/鼻翼/.test(d.name)){z.x+=sign*nose.rx*w*.65;z.rx*=.55;z.ry*=.65}
@@ -42,7 +46,7 @@ function portraitWarpSpec(b,d,s,key,w,h){
     axisX=z.x;
     if(/嘴角/.test(d.name)){
       z.x+=sign*lip.rx*w*.85;z.rx=lip.rx*w*.85;kind='smile';
-    }else if(/厚度/.test(d.name))kind='growY';
+    }else if(/厚度|厚薄/.test(d.name))kind='growY';
     else kind='width';
   }else{
     const eye=f.eyes?.[side];if(!eye)return null;
@@ -60,7 +64,7 @@ function portraitWarp(c,z,value){
   const pad=Math.ceil(Math.max(z.rx,z.ry)*.6+4),sl=Math.max(0,l-pad),st=Math.max(0,t-pad);
   const sr=Math.min(w,r+pad),sb=Math.min(h,b+pad),sw=sr-sl;
   const src=ctx.getImageData(sl,st,sw,sb-st).data,dest=ctx.createImageData(r-l,b-t);
-  const strength=Math.max(-1,Math.min(1,value/100));
+  const strength=Math.max(-1,Math.min(1,value/100*(z.dir??1)));
   const cubic=(a,b,c,d,t)=>b+.5*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)));
   for(let y=t,n=0;y<b;y++)for(let x=l;x<r;x++,n+=4){
     const ux=(x-z.x)/z.rx,uy=(y-z.y)/z.ry,rad=Math.sqrt(ux*ux+uy*uy);
@@ -72,6 +76,11 @@ function portraitWarp(c,z,value){
     const q=Math.max(0,Math.min(1,(rad-.45)/.55));
     const f=strength*(1-q*q*(3-2*q));
     let sx=x,sy=y;
+    if(z.kind==='tilt'){const angle=f*.21,cs=Math.cos(angle),sn=Math.sin(angle);sx=z.x+cs*(x-z.x)+sn*(y-z.y);sy=z.y-sn*(x-z.x)+cs*(y-z.y)}
+    if(z.kind==='yaw'){sx-=z.rx*f*(.18-.24*ux*ux);sy+=(y-z.y)*ux*f*.14}
+    if(z.kind==='pitch'){sy-=z.ry*f*(.15-.21*uy*uy);sx+=(x-z.x)*uy*f*.12}
+    if(z.kind==='arch')sy+=z.ry*f*.45*(1-2*ux*ux);
+    if(z.kind==='cupid')sy+=z.ry*f*.26*(-Math.cos(ux*9));
     if(z.kind==='width')sx+=(x-z.axisX)*f*.25;
     if(z.kind==='height')sy+=(y-z.y)*f*.25;
     if(z.kind==='grow'){sx-=(x-z.x)*f*.42;sy-=(y-z.y)*f*.42}
@@ -128,4 +137,50 @@ function portraitBodyBounds(c,s,d,key,e){
   if(/大腿|长腿/.test(d.name))return box([23,24,25,26],fw*.4,fh*.3);
   if(/胸|上身/.test(d.name))return box([11,12,23,24],fw*.3,fh*.25);
   return box([11,12,23,24],fw*.35,fh*.3);
+}
+
+// Centred on detected features. Each operation uses its own ellipse, pivot
+// and direction. Face pose is a shallow perspective approximation in 2D.
+function landmarkSpec(f,d,w,h){
+  const side=d.side==='右'?1:0,sign=side?1:-1,name=d.name.replace(/[左右]$/,'');
+  const feature=(b,kind,rx=1.65,ry=1.9,dx=0,dy=0,dir=1)=>b&&({
+    x:(b.x+b.rx*dx)*w,y:(b.y+b.ry*dy)*h,rx:Math.max(2,b.rx*w*rx),ry:Math.max(2,b.ry*h*ry),axisX:b.x*w,kind,dir
+  });
+  if(d.name.startsWith('3D'))return feature(f.face,({'3D上下':'pitch','3D左右':'yaw','3D倾斜':'tilt'})[d.name],1.5,1.4);
+  if(/眉/.test(name)){
+    const b=f.brows?.[side];
+    if(name==='眉头长短')return feature(b,'horizontal',.85,2,-sign*.82,0,-sign);
+    if(name==='眉尾长短')return feature(b,'horizontal',.85,2,sign*.82,0,sign);
+    if(name==='眉距')return feature(b,'horizontal',1.6,2,0,0,sign);
+    if(name==='眉毛倾斜')return feature(b,'tilt',1.6,2.1,0,0,-sign);
+    return feature(b,'arch',1.35,2.1,sign*.23);
+  }
+  if(/眼/.test(name)){
+    const b=f.eyes?.[side];
+    if(name==='眼睛对称'){
+      const eyes=f.eyes;if(eyes?.length!==2)return null;
+      const n=eyes[0].rx*eyes[0].ry<eyes[1].rx*eyes[1].ry?0:1;
+      const z=feature(eyes[n],'grow',1.55,1.95);
+      z.dir=Math.min(.42,Math.max(0,Math.sqrt(eyes[1-n].rx*eyes[1-n].ry/(eyes[n].rx*eyes[n].ry))-1)*2.2);
+      return z;
+    }
+    if(name==='眼瞳大小')return feature(f.irises?.slice().filter(Boolean).sort((a,b)=>a.x-b.x)[side],'grow',1.55,1.55);
+    if(name==='眼高')return feature(b,'growY');
+    if(name==='眼宽')return feature(b,'width',1.65,1.9,0,0,-1);
+    if(name==='眼距')return feature(b,'horizontal',1.55,2,0,0,sign);
+    if(name==='眼睑下至')return feature(b,'vertical',1.1,1.08,0,.92);
+    if(name==='眼睛倾斜')return feature(b,'tilt',1.65,2,0,0,-sign);
+    const edge=name==='内眼角'?-sign:sign;
+    return feature(b,'horizontal',.7,1.2,.91*edge,0,edge);
+  }
+  if(name.startsWith('鼻')){
+    if(d.name==='鼻梁宽度')return feature(f.nose,'width',1.23,.98,0,-.35,-1);
+    return feature(f.nose,d.name==='鼻子左右'?'horizontal':'grow',1.65,1.42,0,.1,.75);
+  }
+  const lip=f.lips;
+  if(name==='嘴部露龈调整')return feature(lip,'vertical',.68,.96,sign*.44,-.35);
+  if(name==='丰上唇'||name==='丰下唇')return feature(lip,'vertical',1.2,1.06,0,name==='丰上唇'?-.68:.68,name==='丰上唇'?-1:1);
+  if(name==='M唇')return feature(lip,'cupid',1.18,1.24,0,-.49);
+  const op=({'嘴巴大小':'grow','嘴巴倾斜':'tilt','嘴巴左右':'horizontal','嘴巴上下':'vertical'})[d.name];
+  return op?feature(lip,op,1.6,2):null;
 }

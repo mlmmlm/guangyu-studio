@@ -120,14 +120,16 @@ renderPanel=function(){
     if(rail==='image')zoneSection(p,'background');
   }else if(rail==='clothes'){zoneSection(p,'fabric')}
   else if(rail==='crop'){
-    sectionNote(p,'选择比例后居中裁剪。裁剪或旋转会清除局部区域、画笔和蒙版，可撤销恢复。');
     const i=current(),sel=document.createElement('select');
-    for(const v of ['original','1:1','3:4','4:3','9:16','16:9','2:3']){const o=document.createElement('option');o.value=v;o.textContent=v==='original'?'原始比例':v;sel.append(o)}
-    sel.value=i?.settings.crop||'original';sel.onchange=()=>{if(!i)return;snapshot();i.settings.crop=sel.value;i.settings.spots=[];i.settings.warps=[];i.settings.zones={};i.settings.masks=[];i.settings.fine={};delete i.settings.people;delete i.settings.personIndex;mode='edit';renderPanel();schedule()};p.append(sel);
+    button(p,'自由裁剪',openFreeCrop,i?.settings.crop==='free').classList.add('crop-open');
+    sectionNote(p,'拖动边角改变大小，拖动框内移动选区。重新构图会清除局部调整和手动画笔，可撤销。智能消除保留。');
+    sel.setAttribute('aria-label','裁剪比例');
+    for(const v of ['original','free','1:1','3:4','4:3','9:16','16:9','2:3']){const o=document.createElement('option');o.value=v;o.textContent=v==='original'?'原始比例':v==='free'?'自由裁剪':v;sel.append(o)}
+    sel.value=i?.settings.crop||'original';sel.onchange=()=>{if(sel.value==='free'){sel.value=i?.settings.crop||'original';openFreeCrop()}else changeCrop(i,sel.value)};p.append(sel);
     toolButtons(p,[['左旋 90°',()=>rotate(-1)],['右旋 90°',()=>rotate(1)]]);
   }else if(rail==='local'){
     sectionNote(p,'选择工具后点击或拖动画布。仿制图章先按住 Alt 点击选取来源。');
-    toolButtons(p,[['局部中心',()=>{tool='local';updateButtons()}],['污点修复',()=>{tool='spot';updateButtons()}],['液化',()=>{tool='warp';updateButtons()}],['仿制图章',()=>{tool='clone';cloneSource=null;updateButtons()}]]);
+    toolButtons(p,[['局部中心',()=>{tool='local';updateButtons()}],['污点修复',()=>{tool='spot';updateButtons()}],['液化',()=>openFaceBrush(false)],['仿制图章',()=>{tool='clone';cloneSource=null;updateButtons()}]]);
     button(p,'选择仿制来源',()=>{tool='cloneSource';cloneSource=null;updateButtons();toast('点击画布选择来源')});
     control(p,'brush-local','画笔大小',1,15,brush,v=>{brush=v},false);
     for(const key of ['skin','background'])zoneSection(p,key);
@@ -219,7 +221,7 @@ updateButtons=function(){
 };
 document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{
   const key=b.dataset.tool;
-  if(key==='fit'){zoom='fit';$('zoom').value='fit';fitCanvas();schedule();return}
+  if(key==='fit'){zoom='fit';$('zoom').value='fit';fitCanvas();refineZoom();return}
   if(key==='guide'){guide=!guide;updateGuides();updateButtons();return}
   if(key==='crop'){setRail('crop');return}
   tool=key;mode='edit';cloneSource=null;updateButtons();schedule();

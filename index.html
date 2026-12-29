@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171717">
   <title>光屿 · Luma Studio</title>
+  <link rel="icon" type="image/png" href="./assets/icon.png">
+  <link rel="apple-touch-icon" href="./assets/icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./ui.css">
@@ -14,7 +16,7 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="mark">✳</span><strong>光屿</strong></div>
+    <div class="brand"><img width="28" height="28" src="./assets/icon.png" alt=""><strong>光屿</strong></div>
     <button id="searchTools" class="search-button"><i data-icon="search"></i><span>搜索所有功能</span><kbd>⌘ F</kbd></button>
     <nav class="top-nav">
       <button id="galleryOpen"><i data-icon="image"></i><span>图库</span></button>
@@ -113,6 +115,10 @@
   <div id="toast" role="status"></div>
   <script defer src="./sample.js"></script>
   <script defer src="./skin-detail.js"></script>
+  <script defer src="./crop.js"></script>
+  <script defer src="./patch-math.js"></script>
+  <script defer src="./hair-candidates.js"></script>
+  <script defer src="./visual-analysis.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./studio.js"></script>
   <script defer src="./advanced.js"></script>
@@ -140,5 +146,12 @@
   <script defer src="./library.js"></script>
   <script defer src="./capture.js"></script>
   <script defer src="./repair.js"></script>
+  <script defer src="./portrait-studio.js"></script>
+  <script defer src="./face-brush.js"></script>
+  <script defer src="./detail-weights.js"></script>
+  <script defer src="./scene-engine.js"></script>
+  <script defer src="./scene-tools.js"></script>
+  <script defer src="./redraw-engine.js"></script>
+  <script defer src="./redraw.js"></script>
 </body>
 </html>
