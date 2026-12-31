@@ -1,19 +1,20 @@
 // Isolated one-shot MLX jobs. Nothing supplied by the renderer is used as a file path.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {spawn}=require('node:child_process');
-const root=path.join(os.homedir(),'Library/Application Support/GuangyuAI-v8');
-const python=path.join(root,'runtime/bin/python');
-const cli=path.join(root,'runtime/bin/mflux-generate-flux2-edit');
-const model=path.join(root,'klein');
-const available=()=>process.platform==='darwin'&&process.arch==='arm64'&&
-  [python,cli].every(p=>fs.existsSync(p))&&require('./klein-manifest.json').files
-    .filter(f=>!f.path.endsWith('.md')&&f.path!=='NOTICE')
-    .every(f=>fs.statSync(path.join(model,f.path),{throwIfNoEntry:false})?.size===f.bytes);
-let job;
-function cancel(){if(job)job.kill('SIGTERM')}
+const {root,folders,relocatedPython}=require('./cloud-local.cjs');
+let local;
+const configureLocal=dir=>(local=folders(dir));
+function localAvailable(){
+  if(process.platform!=='darwin'||process.arch!=='arm64')return false;
+  try{local.resolve();return true}catch{return false}
+}
+let job,cloud;
+const available=()=>cloud?cloud.enabled():localAvailable();
+const busy=()=>!!job||!!cloud?.busy();
+function cancel(){if(job)job.kill('SIGTERM');cloud?.cancel()}
 async function edit(payload,progress=()=>{}){
-  if(!available())throw Error('未安装本机 FLUX.2 模型');
-  if(job)throw Error('请等待上一张照片处理完成');
+  if(!available())throw Error('请先配置 FLUX.2 生成服务');
+  if(busy())throw Error('请等待上一张照片处理完成');
   const {kind,image,detail,seed}=payload||{};
   const steps=payload?.steps===2?2:4;
   const edits={
@@ -89,11 +90,17 @@ async function edit(payload,progress=()=>{}){
     kind==='portrait'?
     'Subtly retouch this same portrait photograph. Even out patchy skin and remove tiny blemishes and redness on the face. Preserve the original skin tone, natural pores, identity, expression, makeup, eyes, hair, lighting and exact geometry. No beauty filter or plastic skin.':
     'Erase the entire bright magenta painted area. Replace all magenta with a seamless continuation of the existing surrounding background. '+(typeof detail==='string'?detail.trim().slice(0,180):'')+' Match perspective, texture, lighting and depth of field. No new foreground objects. Keep everything else identical.';
+  if(cloud&&!cloud.usesNative()){
+    const output=await cloud.edit(png,prompt,Number.isInteger(seed)?seed:37);
+    progress(steps);
+    return output;
+  }
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'guangyu-edit-'));
   try{
     fs.writeFileSync(path.join(dir,'source.png'),png,{mode:0o600});
     await new Promise((resolve,reject)=>{
-      const env={...process.env,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1',TOKENIZERS_PARALLELISM:'false',MPLCONFIGDIR:dir};
+      const config=local.resolve(),{cli,model}=config,python=relocatedPython(config,dir);
+    const env={...process.env,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1',TOKENIZERS_PARALLELISM:'false',MPLCONFIGDIR:dir};
       const args=['-I',cli,'--model',model,'--base-model','flux2-klein-4b','--low-ram','--steps',String(steps),'--guidance','1.0','--height','512','--width','512','--image-paths','source.png','--prompt',prompt,'--seed',String(Number.isInteger(seed)?seed>>>0:37),'--no-exif','--output','out.png'];
       const child=job=spawn(python,args,{env,cwd:dir,stdio:['ignore','pipe','pipe']});
       let log='';
@@ -121,4 +128,4 @@ async function edit(payload,progress=()=>{}){
     fs.rmdirSync(dir);
   }
 }
-module.exports={available,edit,cancel};
+module.exports={available,localAvailable,edit,cancel,busy,root,configureLocal,setCloud:value=>{cloud=value}};

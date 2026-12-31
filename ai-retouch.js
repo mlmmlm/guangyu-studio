@@ -1,51 +1,13 @@
 // Local inference using the bundled MediaPipe models.
 const aiCache=new WeakMap(), aiJobs=new WeakMap();
-let aiRuntime,aiFace,aiSegment,aiHair,aiHands,aiPose,aiBodyRuntime,aiStatus='未加载模型';
-const aiAsset=p=>new URL('./assets/ai/'+p,document.baseURI).href;
+let aiStatus='内置模型待命';
 const aiGeometry=s=>String(s.rotation||0)+'/'+(s.crop||'original')+(s.crop==='free'?JSON.stringify(s.cropBox):'');
-async function aiInit(){
-  if(!aiRuntime)aiRuntime=(async()=>{
-    const v=window.LumaVision;
-    if(!v)throw Error('模型运行组件未加载');
-    const files=await v.FilesetResolver.forVisionTasks(aiAsset('wasm'));
-    aiFace=await v.FaceLandmarker.createFromOptions(files,{
-      baseOptions:{modelAssetPath:aiAsset('face_landmarker.task'),delegate:'CPU'},
-      runningMode:'IMAGE',numFaces:12,outputFaceBlendshapes:true
-    });
-    aiSegment=await v.ImageSegmenter.createFromOptions(files,{
-      baseOptions:{modelAssetPath:aiAsset('selfie_multiclass.tflite'),delegate:'CPU'},
-      runningMode:'IMAGE',outputCategoryMask:true,outputConfidenceMasks:false
-    });
-    try{
-      aiHair=await v.ImageSegmenter.createFromOptions(files,{
-        baseOptions:{modelAssetPath:aiAsset('hair_segmenter.tflite'),delegate:'CPU'},
-        runningMode:'IMAGE',outputCategoryMask:false,outputConfidenceMasks:true
-      });
-    }catch(e){console.warn('Hair refinement unavailable:',e)}
-  })().catch(e=>{aiRuntime=null;throw e});
-  return aiRuntime;
-}
-async function aiBodyInit(){
-  if(!aiBodyRuntime)aiBodyRuntime=(async()=>{
-    const files=await window.LumaVision.FilesetResolver.forVisionTasks(aiAsset('wasm'));
-    const v=window.LumaVision;
-    aiPose=await v.PoseLandmarker.createFromOptions(files,{
-      baseOptions:{modelAssetPath:aiAsset('pose_landmarker_lite.task'),delegate:'CPU'},runningMode:'IMAGE',numPoses:6
-    });
-    aiHands=await v.HandLandmarker.createFromOptions(files,{
-      baseOptions:{modelAssetPath:aiAsset('hand_landmarker.task'),delegate:'CPU'},runningMode:'IMAGE',numHands:8
-    });
-  })().catch(e=>{aiBodyRuntime=null;throw e});
-  return aiBodyRuntime;
-}
 function aiHandBox(points){
   const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
   const l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),b=Math.max(...ys);
   return {x:(l+r)/2,y:(t+b)/2,rx:Math.max(.005,(r-l)/2),ry:Math.max(.005,(b-t)/2)};
 }
-function aiBodyRegions(input,faces){
-  const poses=aiPose.detect(input).landmarks||[];
-  const hands=aiHands.detect(input).landmarks||[];
+function aiBodyRegions({poses,hands},faces){
   const clean=p=>({x:aiClamp(p.x),y:aiClamp(p.y),v:Math.max(0,Math.min(1,p.visibility??1))});
   if(!faces.length){
     // A cropped hand or a person seen from behind can still have valid landmarks.
@@ -126,34 +88,21 @@ async function aiAnalyze(i,force=false){
   if(!i)return;
   const key=aiGeometry(i.settings);
   if(!force&&aiCache.get(i)?.key===key&&i.settings.aiGeometry===key)return;
-  if(aiJobs.has(i))return aiJobs.get(i);
+  const originalSettings=i.settings;
+  const pending=aiJobs.get(i);
+  if(pending){
+    await pending.job;
+    if(i.settings===originalSettings&&aiGeometry(i.settings)===key&&
+      (pending.settings!==originalSettings||pending.key!==key))return aiAnalyze(i,force);
+    return;
+  }
   const job=(async()=>{
-    aiStatus='正在加载并分析…';if(current()===i)renderPanel();
+    aiStatus='正在本机分析…';
     try{
-      await aiInit();
-      if(aiGeometry(i.settings)!==key)return;
       const input=aiAlignedImage(geometry(i.img,i.settings,1536),1536);
-      const resultFace=aiFace.detect(input),faces=resultFace.faceLandmarks||[];
-      const segmentation=aiSegment.segment(input);
-      const mask=segmentation.categoryMask;
-      if(!mask)throw Error('未返回人物分割');
-      const mw=mask.width,mh=mask.height,labels=new Uint8Array(mask.getAsUint8Array());
-      segmentation.close();
-      // The hair model is intended for close, single-person portraits.
-      if(aiHair&&faces.length===1){
-        try{
-          const hairResult=aiHair.segment(input),hair=hairResult.confidenceMasks?.[1];
-          if(hair){
-            const confidence=hair.getAsFloat32Array(),hw=hair.width,hh=hair.height;
-            for(let y=0;y<mh;y++)for(let x=0;x<mw;x++){
-              const n=y*mw+x,label=labels[n],hx=Math.min(hw-1,Math.floor((x+.5)*hw/mw)),hy=Math.min(hh-1,Math.floor((y+.5)*hh/mh));
-              if((label===0||label===5)&&confidence[hy*hw+hx]>.8)labels[n]=1;
-            }
-          }
-          hairResult.close();
-        }catch(e){console.warn('Hair refinement skipped:',e)}
-      }
-      if(aiGeometry(i.settings)!==key)return;
+      const resultFace=await localVision(input);
+      if(i.settings!==originalSettings||aiGeometry(i.settings)!==key)return;
+      const {faceLandmarks:faces,seg:{w:mw,h:mh,labels}}=resultFace;
       const regions=faces.map((landmarks,index)=>{
         const region=aiFaceRegions(landmarks);
         const scores=resultFace.faceBlendshapes?.[index]?.categories;
@@ -166,12 +115,8 @@ async function aiAnalyze(i,force=false){
       }).sort((a,b)=>b.face.rx*b.face.ry-a.face.rx*a.face.ry);
       const s=i.settings;
       if(s.aiGeometry&&s.aiGeometry!==key)delete s.aiMaskStrokes;
-      try{
-        await aiBodyInit();
-        if(aiGeometry(i.settings)!==key)return;
-        s.aiBody=aiBodyRegions(input,regions);
-      }catch(e){console.warn('Body landmarks unavailable:',e);delete s.aiBody}
-      if(i.settings!==s||aiGeometry(s)!==key)return;
+      if(resultFace.body)s.aiBody=aiBodyRegions(resultFace.body,regions);
+      else delete s.aiBody;
       s.aiFaces=regions;
       aiCache.set(i,{key,w:mw,h:mh,labels});
       s.aiGeometry=key;
@@ -190,19 +135,20 @@ async function aiAnalyze(i,force=false){
         s.fineScales[n]=Math.max(5,Math.min(60,Math.round(f.face.rx*input.width/u*100)));
       });
       aiStatus='分析完成 · '+regions.length+' 张人脸';
-      if(current()===i){renderPanel();schedule();toast(aiStatus)}
+      if(current()===i){schedule();toast(aiStatus)}
     }catch(e){
       aiStatus='分析失败，请检查本地模型并重试';
       console.error('Local AI analysis:',e);
-      if(current()===i){renderPanel();toast(aiStatus)}
+      if(current()===i)toast(aiStatus);
     }
   })();
-  aiJobs.set(i,job);
+  aiJobs.set(i,{job,key,settings:originalSettings});
   try{await job}finally{
     aiJobs.delete(i);
     if(current()===i){
-      renderPanel();
-      if(aiGeometry(i.settings)!==key)schedule();
+      if(draggingTone)panelRefreshPending=true;
+      else renderPanel();
+      if(i.settings!==originalSettings||aiGeometry(i.settings)!==key)schedule();
     }
   }
 }
@@ -449,11 +395,6 @@ renderPanel=function(){
   control(maskBox,'ai-mask-radius','画笔大小',1,15,Math.round(aiMaskRadius*100),v=>aiMaskRadius=v/100,false);
   maskBox.open=aiMaskOpen;maskBox.ontoggle=()=>aiMaskOpen=maskBox.open;
   sectionNote(body,'人物区域由模型估计。彩色假发、浓妆和遮挡可能影响定位，可用各项目的「定位」手动修正。');
-};
-const addImageBeforeAI=addImage;
-addImage=function(img,src,name){
-  addImageBeforeAI(img,src,name);
-  const i=items[items.length-1];setTimeout(()=>aiAnalyze(i),300);
 };
 // Rebuild masks after reopening a project or changing crop/rotation.
 const scheduleBeforeAI=schedule;

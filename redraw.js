@@ -50,7 +50,7 @@ async function generateRedraw(i,index,level,fast,kind,progress,signal){
   if(signal.aborted)throw Error('已取消');
   const c=newCanvas(512,512);
   c.getContext('2d').putImageData(new ImageData(generated,512,512),0,0);
-  const faces=(aiFace.detect(c).faceLandmarks||[]).map(aiFaceRegions);
+  const faces=(await localVision(c,'face')).faceLandmarks.map(aiFaceRegions);
   const pairs=faces.map(f=>Redraw.anchors(local,f)).find(Boolean);
   if(!pairs)throw Error('生成面部与原片位置不符，已拦截。请换用标准模式或降低重绘程度重试。');
   if(['grin','closedSmile','closeLips'].includes(kind)){
@@ -84,7 +84,7 @@ async function openRedraw(kind='redraw'){
   const before=newCanvas(1,1),after=newCanvas(1,1);
   pair.append(before,after);after.hidden=true;
   const card=el(d,'aside','rd-card'),header=el(card,'header');
-  el(header,'strong','',title);el(header,'small','','本机');
+  el(header,'strong','',title);el(header,'small','','FLUX.2');
   const close=button(header,'×',()=>d.close());close.setAttribute('aria-label','关闭属性面板');
   const settings=el(card,'section'),heading=el(settings,'div','rd-row');
   el(heading,'span','',isFace?'重绘设置':'选择人物');
@@ -204,7 +204,7 @@ async function openRedraw(kind='redraw'){
     if(activeResult){
       status.textContent='当前预览 · '+activeResult.tag+'，继续生成可保留对比';
     }else
-    status.textContent=!ready?'需要本机 FLUX.2 模型':!chosen.size?'请先选择人物':
+    status.textContent=!ready?'请先配置 FLUX.2':!chosen.size?'请先选择人物':
       '已选择'+[...chosen].map(n=>'人物 '+(n+1)).join('、')+'，点击「生成」试试'+(isFace?'\n'+Redraw.descriptions[level-1]:'');
     if(zoomed)zoomFace(true);
   }
@@ -218,7 +218,7 @@ async function openRedraw(kind='redraw'){
       const next=[];
       for(const n of chosen){
         const label='人物 '+(n+1)+' · '+(next.length+1)+' / '+chosen.size;
-        status.textContent=label+'\n正在加载本机模型…';
+        status.textContent=label+'\n正在生成…';
         const patch=await generateRedraw(i,n,level,fast,kind,k=>{
           progress.value=next.length*(fast?2:4)+k;
           status.textContent=label+'\n正在生成 '+k+' / '+(fast?2:4);
@@ -277,7 +277,7 @@ async function openRedraw(kind='redraw'){
       const f=s.aiFaces[list[k]].face,w=before.width,h=before.height,side=Math.max(f.rx*w,f.ry*h)*2.18;
       b.firstChild.getContext('2d').drawImage(before,w*f.x-side/2,h*f.y-side/2,side,side,0,0,104,104);
     });
-    layout();sync();status.textContent='检查本机模型…';
+    layout();sync();status.textContent='检查生成服务…';
     ready=await localModelReady();invalidate();
   }catch(e){status.textContent=e.message;run.disabled=true}
 }

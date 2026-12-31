@@ -5,6 +5,10 @@ contextBridge.exposeInMainWorld('cameraBridge',{
   onPhoto:fn=>ipcRenderer.on('capture-photo',(_,payload)=>fn(payload))
 });
 contextBridge.exposeInMainWorld('localAI',{
+  cloudInfo:()=>ipcRenderer.invoke('cloud-info'),
+  cloudSettings:page=>ipcRenderer.invoke('cloud-open',page==='updates'?'updates':'ai'),
+  onUpdate:fn=>ipcRenderer.on('update-state',(_,s)=>fn(s)),
+  onCloud:fn=>ipcRenderer.on('cloud-status',(_,s)=>fn(s)),
   people:(png,mode)=>ipcRenderer.invoke('local-ai-people',png,mode),
   available:()=>ipcRenderer.invoke('local-ai-available'),
   edit:payload=>ipcRenderer.invoke('local-ai-edit',payload),

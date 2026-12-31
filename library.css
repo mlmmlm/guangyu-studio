@@ -529,3 +529,17 @@ dialog.gy-redraw{margin:0;position:fixed;inset:0;width:100vw;height:100dvh;max-w
 .gy-scenes .gy-passer-actions>button:first-child,.gy-scenes .gy-passer-actions>button:nth-child(2){grid-column:1/-1}
 .gy-scenes .gy-passer-actions>button:first-child{height:36px}
 .gy-scenes .gy-passer-actions:has(>button:nth-child(2):not([hidden]))>button:first-child{display:none}
+/* Keep controls steady while switching between draft and full quality. */
+#panel input[type=range]{cursor:ew-resize;touch-action:pan-y}
+#panel input[type=range]:is(:hover,:focus-visible,:active)::-webkit-slider-thumb{background:#ffcf40}
+#panel :is(button,input,select):focus-visible,.photo-card:focus-visible,.canvas-tools button:focus-visible,#gyLive:focus-visible,#gyAISettings:focus-visible{outline:2px solid #ffd45c;outline-offset:2px}
+#modeBadge{font-variant-numeric:tabular-nums;pointer-events:none}
+#photos{overscroll-behavior-x:contain}
+#gyLive,#gyAISettings{white-space:nowrap}
+#gyLive:after{content:none}
+#gyLive.active{background:#294841;color:#b2efdc}
+@media(min-width:1250px){[data-rail=portrait] #gyLive,[data-rail=cos] #gyLive{display:block}}
+@media(max-width:1150px){#gyAISettings{display:none}}
+@media(prefers-reduced-motion:reduce){.workspace *,.gy-home *{transition:none!important;scroll-behavior:auto!important}}
+.home-aside button.gy-upgrade{color:#ffd758}
+.home-aside button.gy-upgrade:after{content:"";width:7px;height:7px;border-radius:50%;background:#ffd758;margin-left:auto}

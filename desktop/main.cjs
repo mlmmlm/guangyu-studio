@@ -8,8 +8,13 @@ function openEditor(){
   const win=new BrowserWindow({width:1440,height:900,minWidth:760,minHeight:560,
     ...(process.platform==='darwin'?{titleBarStyle:'hiddenInset',trafficLightPosition:{x:10,y:14}}:{}),
     backgroundColor:'#16151d',webPreferences:{preload:require("node:path").join(__dirname,"preload.cjs"),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  const origin='http://127.0.0.1:'+server.address().port;
+  const target=origin+(process.platform==='darwin'?'/?mac=1':'/');
+  let loaded=false;
+  win.webContents.once('did-finish-load',()=>{loaded=true});
   const engine=require('./ai-engine.cjs');
   const allowed=e=>e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
+  require('./cloud-settings.cjs').install(win,engine,allowed);
   ipcMain.handle('local-ai-people',(e,png,mode)=>allowed(e)?require('./people.cjs').detect(png,app.isPackaged,mode):null);
   ipcMain.handle('local-ai-available',e=>allowed(e)&&engine.available());
   ipcMain.handle('local-ai-edit',async(e,payload)=>{
@@ -39,7 +44,7 @@ function openEditor(){
   win.webContents.on('did-start-navigation',()=>{stop(0);stop(1)});
   let saving=false,allowClose=false;
   win.on('close',async event=>{
-    if(allowClose||win.webContents.isDestroyed()||win.webContents.isCrashed())return;
+    if(!loaded||allowClose||win.webContents.isDestroyed()||win.webContents.isCrashed())return;
     event.preventDefault();
     if(saving)return;
     saving=true;
@@ -53,7 +58,21 @@ function openEditor(){
     else win.close();
   });
   win.on('closed',()=>{stop(0);stop(1);ipcMain.removeHandler('capture-folder');ipcMain.off('capture-stop',cancel)});
-  win.loadURL('http://127.0.0.1:'+server.address().port+(process.platform==='darwin'?'/?mac=1':'/'));
+  // The desktop bundle already contains all assets. Drop only the obsolete
+  // web offline worker here, preserving projects in IndexedDB and preferences.
+  async function start(){
+    try{await win.webContents.session.clearStorageData({origin,storages:['serviceworkers']})}
+    catch(err){console.warn('Unable to clear old worker',err.message)}
+    while(!win.isDestroyed()&&!loaded){
+      try{await win.loadURL(target);return}
+      catch{
+        if(win.isDestroyed()||loaded)return;
+        const answer=await dialog.showMessageBox(win,{type:'warning',message:'工作台加载失败，已保留原有项目。',buttons:['重试','退出'],cancelId:1});
+        if(answer.response===1){app.quit();return}
+      }
+    }
+  }
+  start();
   win.webContents.setWindowOpenHandler(({url})=>{
     if(/^https:\/\//.test(url))shell.openExternal(url);
     return {action:'deny'};

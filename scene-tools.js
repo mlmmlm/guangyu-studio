@@ -155,7 +155,7 @@ async function openClarity(){
 
 // Scan overlapping crops for people too small for the full-frame detector.
 // Re-segment each newly found subject in context for hair and clothing.
-function sceneSmallFaces(input,seg,faces){
+async function sceneSmallFaces(input,seg,faces){
   const {w,h,labels}=seg,c=newCanvas(384,384),ctx=c.getContext('2d');
   const W=input.width,H=input.height;
   for(const fraction of [.62,.34]){
@@ -166,7 +166,7 @@ function sceneSmallFaces(input,seg,faces){
       if(faces.length>=12)break;
       const l=Math.round(x*(W-side)/nx),t=Math.round(y*(H-side)/ny);
       ctx.drawImage(input,l,t,side,side,0,0,384,384);
-      for(const pts of aiFace.detect(c).faceLandmarks||[]){
+      for(const pts of (await localVision(c,'face')).faceLandmarks){
         const b=aiBox(pts,aiSets.face);if(!b||b.x<.08||b.x>.92||b.y<.08||b.y>.92)continue;
         const f={x:(l+b.x*side)/W,y:(t+b.y*side)/H,rx:b.rx*side/W,ry:b.ry*side/H};
         if(faces.some(({face:q})=>((f.x-q.x)/Math.max(q.rx,f.rx))**2+((f.y-q.y)/Math.max(q.ry,f.ry))**2<1.8))continue;
@@ -183,14 +183,14 @@ function sceneSmallFaces(input,seg,faces){
     const width=Math.min(w-l,Math.ceil(f.x*w+3.6*r)-l),height=Math.min(h-t,Math.ceil(f.y*h+7*r)-t);
     c.width=4*Math.ceil(width/4);c.height=height;
     ctx.drawImage(input,l*W/w,t*H/h,width*W/w,height*H/h,0,0,c.width,height);
-    const result=aiSegment.segment(c);
-    try{
-      const m=result.categoryMask,local=m.getAsUint8Array();
+    {
+      const {w:widthMask,h:heightMask,labels:local}=(await localVision(c,'segment')).seg;
+      const m={width:widthMask,height:heightMask};
       for(let y=0;y<height;y++)for(let x=0;x<width;x++){
         const v=local[Math.floor(y*m.height/height)*m.width+Math.floor(x*m.width/width)];
         if(v)labels[(y+t)*w+x+l]=v;
       }
-    }finally{result.close()}
+    }
   }
 }
 
@@ -220,37 +220,13 @@ async function detectPassers(source){
   return VisualAI.roles(SceneAI.recoverPeople(map,batch),batch);
 }
 async function detectPasserLandmarks(source){
-  await aiInit();
   const k=Math.min(1,960/Math.max(source.width,source.height));
   // Keep the single-channel category mask rows four-byte aligned.
   const input=newCanvas(4*Math.max(1,Math.round(source.width*k/4)),Math.max(1,Math.round(source.height*k)));
   input.getContext('2d').drawImage(source,0,0,input.width,input.height);
-  const result=aiSegment.segment(input);
-  let seg;
-  try{
-    const m=result.categoryMask;
-    seg={w:m.width,h:m.height,labels:new Uint8Array(m.getAsUint8Array())};
-  }finally{result.close()}
-  const faces=(aiFace.detect(input).faceLandmarks||[]).map(aiFaceRegions),poses=[];
-  sceneSmallFaces(input,seg,faces);
-  const v=window.LumaVision;
-  let model,found;
-  try{
-    const files=await v.FilesetResolver.forVisionTasks(aiAsset('wasm'));
-    model=await v.PoseLandmarker.createFromOptions(files,{
-      baseOptions:{modelAssetPath:aiAsset('pose_landmarker_lite.task'),delegate:'CPU'},
-      runningMode:'IMAGE',numPoses:10,minPoseDetectionConfidence:.35,outputSegmentationMasks:true
-    });
-    found=model.detect(input);
-    for(const [j,m] of (found.segmentationMasks||[]).entries()){
-      const raw=m.getAsFloat32Array(),mask=new Float32Array(seg.w*seg.h);
-      if(m.width===seg.w&&m.height===seg.h)mask.set(raw);
-      else for(let y=0;y<seg.h;y++)for(let x=0;x<seg.w;x++)
-        mask[y*seg.w+x]=raw[Math.floor(y*m.height/seg.h)*m.width+Math.floor(x*m.width/seg.w)];
-      poses.push({points:found.landmarks[j],mask});
-    }
-  }catch(err){console.warn('使用人脸和人物分割识别',err)}
-  finally{found?.close();model?.close()}
+  const {seg,faceLandmarks,poses=[]}=await localVision(input,'people');
+  const faces=faceLandmarks.map(aiFaceRegions);
+  await sceneSmallFaces(input,seg,faces);
   const map=SceneAI.people(seg,faces,poses);
   input.width=seg.w;input.height=seg.h;
   const ctx=input.getContext('2d');ctx.drawImage(source,0,0,seg.w,seg.h);
@@ -263,7 +239,7 @@ function originalScene(i){
 }
 // A generative edit can invent a replacement person. Inspect the actual
 // proposed patch at tile scale, including cases where the face is small.
-function passerRemains(input,pixels){
+async function passerRemains(input,pixels){
   const c=newCanvas(512,512),x=c.getContext('2d'),image=x.createImageData(512,512);
   let area=0;
   for(let p=0;p<input.mask.length;p++){
@@ -273,14 +249,13 @@ function passerRemains(input,pixels){
     image.data[p*4+3]=255;
   }
   x.putImageData(image,0,0);
-  const faces=aiFace.detect(c).faceLandmarks||[];
+  const {faceLandmarks:faces,seg}=await localVision(c,'check');
   for(const points of faces){
     const f=aiBox(points,aiSets.face);
     if(f&&input.mask[Math.floor(f.y*512)*512+Math.floor(f.x*512)])return true;
   }
-  const result=aiSegment.segment(c);
-  try{
-    const m=result.categoryMask,labels=m.getAsUint8Array();
+  {
+    const m={width:seg.w,height:seg.h},labels=seg.labels;
     let human=0,face=0;
     for(let p=0;p<input.mask.length;p++)if(input.mask[p]){
       const v=labels[Math.floor((p>>9)*m.height/512)*m.width+Math.floor((p%512)*m.width/512)];
@@ -288,14 +263,13 @@ function passerRemains(input,pixels){
       if(v===3)face++;
     }
     return human>area*.22||face>area*.024;
-  }finally{result.close()}
+  }
 }
 async function cleanPassers(job,note,signal,w,h){
-  await aiInit();
   const rgba=job.rgb.slice();
   for(let p=0;p<job.mask.length;p++)if(job.mask[p])rgba.set([255,0,211,255],4*p);
   for(let attempt=0;attempt<2;attempt++){
-    const status=attempt?'选区仍有残留，正在重新生成':'正在本机生成背景';
+    const status=attempt?'选区仍有残留，正在重新生成':'正在生成背景';
     note.textContent=status+'…';
     const progress=n=>note.textContent=status+' · '+n+' / 4';
     const prompt=attempt?'Continue the surrounding background textures across the entire marked area. Empty scene without people.':'Reconstruct only the empty scenery. No people, faces or body parts.';
@@ -308,7 +282,7 @@ async function cleanPassers(job,note,signal,w,h){
     }
     if(pink>count*.025)continue;
     const pixels=PatchMath.matchEdges(job.rgb,result,job.mask,512,true);
-    if(!passerRemains(job,pixels))return {patch:packRepair(job,pixels)};
+    if(!await passerRemains(job,pixels))return {patch:packRepair(job,pixels)};
   }
   if(SceneAI.largeRemoval(job,w,h))return null;
   return {patch:packRepair(job,quickRepair(job.rgb,job.mask,512,512)),fallback:true};
@@ -532,7 +506,7 @@ function openPassers(){
   d.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo.click()}});
   localModelReady().then(ok=>{
     if(!d.open)return;
-    ready=ok;if(!ready){fast.checked=true;el(methods,'small','','未安装生成模型，使用本地快速填补。')}
+    ready=ok;if(!ready){fast.checked=true;el(methods,'small','','未配置生成服务，使用本地快速填补。')}
     state();
   });
   draw();state();
@@ -559,9 +533,9 @@ function openRestore(){
     try{
       const c=newCanvas(512,512),x=c.getContext('2d'),k=512/Math.max(w,h);
       x.fillStyle='#888';x.fillRect(0,0,512,512);x.drawImage(source,0,0,w*k,h*k);
-      note.textContent='正在本机修复…';
+      note.textContent='正在修复…';
       const rgba=await runKlein(x.getImageData(0,0,512,512).data,color.checked?'colorize':'restore','',
-        n=>note.textContent='正在本机修复 · '+n+' / 4',controller.signal);
+        n=>note.textContent='正在修复 · '+n+' / 4',controller.signal);
       if(!d.open)return;
       const rgb=new Uint8Array(512*512*3),alpha=new Uint8Array(512*512);
       for(let p=0;p<alpha.length;p++){
@@ -579,7 +553,7 @@ function openRestore(){
     snapshot(i);s.repairs=[...(s.repairs||[]),patch];clearPreset(i);mode='edit';d.close();refresh(true);
   });
   apply.disabled=true;
-  localModelReady().then(ok=>{generate.disabled=!ok;note.textContent=ok?'本机修复划痕和褪色。自动上色为推测结果。':'需要安装本机 FLUX.2 模型。'});
+  localModelReady().then(ok=>{generate.disabled=!ok;note.textContent=ok?'修复划痕和褪色。自动上色为推测结果。':'请先配置 FLUX.2 生成服务。'});
   d.addEventListener('close',()=>controller.abort());
 }
 const scenePanel=renderPanel;

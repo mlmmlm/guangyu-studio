@@ -1,0 +1,52 @@
+[
+  {
+    "name": "face_landmarker.task",
+    "size": 3758596,
+    "sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+  },
+  {
+    "name": "hair_segmenter.tflite",
+    "size": 781618,
+    "sha256": "2628cf3ce5f695f604cbea2841e00befcaa3624bf80caf3664bef2656d59bf84"
+  },
+  {
+    "name": "hand_landmarker.task",
+    "size": 7819105,
+    "sha256": "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
+  },
+  {
+    "name": "pose_landmarker_lite.task",
+    "size": 5777746,
+    "sha256": "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"
+  },
+  {
+    "name": "selfie_multiclass.tflite",
+    "size": 16371837,
+    "sha256": "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0"
+  },
+  {
+    "name": "vision.js",
+    "size": 137913,
+    "sha256": "ab2b4ec0618513ed04432f5e9133821592af638b4f4981ad32ecabe6f48358ed"
+  },
+  {
+    "name": "wasm/vision_wasm_internal.js",
+    "size": 204284,
+    "sha256": "4a97e2520ba506c680ecd6ba6acfb146888afa0e2746d57f205352bc6ebb82eb"
+  },
+  {
+    "name": "wasm/vision_wasm_internal.wasm",
+    "size": 9574032,
+    "sha256": "f00ec4731faa23b3e714d00e88d4d10e2df5c0a427d3a2b4ae6e3526fdd14ef7"
+  },
+  {
+    "name": "wasm/vision_wasm_nosimd_internal.js",
+    "size": 204137,
+    "sha256": "927def7b465c51b86e4b3060f93646aca4e27121f4b8fc0483786e407ea9cf1f"
+  },
+  {
+    "name": "wasm/vision_wasm_nosimd_internal.wasm",
+    "size": 9448638,
+    "sha256": "3821ea9b1f7fb8c549ef2a064ef5c85750bf375c545a49fd6eea0df44a95f1f4"
+  }
+]

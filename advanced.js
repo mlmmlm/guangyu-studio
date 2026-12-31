@@ -221,8 +221,7 @@ renderFilm=function(){
   oldFilm();const cards=Array.from($('photos').children);
   cards.forEach((card,n)=>{
     const i=items[n],m=photoMeta(i);
-    card.style.display=(photoFilter==='all'||(photoFilter==='rated'&&m.rating>0)||m.flag===photoFilter)?'':'none';
-    card.style.order=photoSort==='name'?items.slice().sort((a,b)=>a.name.localeCompare(b.name)).indexOf(i):n;
+    // Final order and filtering are applied in a single pass by studioSorted.
     if(m.rating||m.flag!=='none'||m.label!=='none'){
       const badge=document.createElement('small');badge.className='photo-meta';badge.textContent=(m.flag==='keep'?'⚑ ':m.flag==='reject'?'× ':'')+(m.rating?'★'+m.rating:'');
       if(m.label!=='none')badge.style.borderBottom='3px solid '+m.label;card.append(badge);

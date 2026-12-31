@@ -23,3 +23,17 @@ test('preview resolution is capped independently of zoom, orientation and displa
   assert.equal(previewLongEdge(5464,8192,false,9999),3000);
   assert.equal(previewLongEdge(870,560,false),870);
 });
+test('draft preview adapts to measured frame cost with hysteresis and preserves the selected final quality',()=>{
+  const {adaptivePreview,previewLongEdge}=require('../zoom-math.js');
+  const preview=adaptivePreview(),limit=previewLongEdge(5464,8192,false,4000);
+  assert.equal(preview.edge(limit,true),800);
+  preview.sample(50);assert.equal(preview.edge(limit,true),800);
+  preview.sample(60);assert.equal(preview.edge(limit,true),640);
+  for(let n=0;n<8;n++)preview.sample(100);
+  assert.equal(preview.edge(limit,true),480);
+  for(let n=0;n<40;n++)preview.sample(11);
+  assert.equal(preview.edge(limit,true),1280);
+  assert.equal(preview.edge(limit,false),1024);
+  assert.equal(preview.edge(190,true),190);
+  assert.equal(limit,4000);
+});

@@ -2,6 +2,7 @@
 // History and project restore need no running inference session or network.
 const repairImages=new WeakMap();
 let modelCheck;
+window.localAI?.onCloud?.(()=>{modelCheck=undefined});
 function localModelReady(){
   return modelCheck??=window.localAI?.available().catch(()=>false)??Promise.resolve(false);
 }
@@ -137,13 +138,8 @@ function openRepair(pointMode=false,kind='erase'){
   const analyses=new Map();
   async function fullProtection(){
     if(seg)return seg;
-    await aiInit();
-    const input=aiAlignedImage(source,1200),analysis=aiSegment.segment(input);
-    try{
-      const mask=analysis.categoryMask;
-      seg={w:mask.width,h:mask.height,labels:new Uint8Array(mask.getAsUint8Array())};
-      return seg;
-    }finally{analysis.close()}
+    seg=(await localVision(aiAlignedImage(source,1200),'segment')).seg;
+    return seg;
   }
   const locate=button(edit,'AI 自动选区',async()=>{
     const target=model.value,s=i.settings,route=VisualAI.mode(target);
@@ -199,7 +195,7 @@ function openRepair(pointMode=false,kind='erase'){
     }catch(e){message=e.message}
     finally{
       locating=false;
-      if(d.open){state();if(message)note.textContent=message+(ready===false&&!fast?' 生成需本机 FLUX.2。':'')}
+      if(d.open){state();if(message)note.textContent=message+(ready===false&&!fast?' 生成需配置 FLUX.2。':'')}
     }
   });
   locate.className='gy-portrait-ai';
@@ -285,7 +281,7 @@ function openRepair(pointMode=false,kind='erase'){
       : fast?'涂抹小污点，再点快速填补。':'涂抹要处理的区域，生成后按住对比查看效果。';
     if(locating)note.textContent='AI 正在识别处理范围…';
     if(!locating&&strokes[0]?.region&&!patch&&!job)note.textContent='红色为处理范围，生成前可用画笔和橡皮擦修正。';
-    if(ready===false&&!fast)note.textContent='本机未安装 FLUX.2，生成工具不可用。';
+    if(ready===false&&!fast)note.textContent='请在主页「FLUX.2 设置」配置生成服务。';
   }
   d.addEventListener('keydown',e=>{
     e.stopPropagation();
@@ -322,7 +318,7 @@ function openRepair(pointMode=false,kind='erase'){
   function generate(){
     if(locating||job||activeStroke||!d.open)return;
     if(patch){patch=null;draw();state();return}
-    if(!fast&&(!ready||model.value==='fill'&&!detail.value.trim())){note.textContent=ready?'请描述要生成的内容':'本机生成模型不可用';return}
+    if(!fast&&(!ready||model.value==='fill'&&!detail.value.trim())){note.textContent=ready?'请描述要生成的内容':'生成服务不可用';return}
     try{job=makeRepairInput(source,mask,protect.checked?seg:null,!fast&&(PatchMath.sceneKinds.includes(model.value)||Object.hasOwn(garmentTools,model.value)))}catch(e){note.textContent=e.message;return}
     if(fast){
       try{
@@ -333,8 +329,8 @@ function openRepair(pointMode=false,kind='erase'){
     }
     if(!fast){
       state();controller=new AbortController();
-      note.textContent='正在本机加载 FLUX.2，首次处理需要一些时间…';
-      kleinRepair(job,detail.value,n=>note.textContent='正在本机处理选区 · '+n+' / 4',controller.signal,model.value)
+      note.textContent='FLUX.2 生成中，请稍候…';
+      kleinRepair(job,detail.value,n=>note.textContent='正在处理选区 · '+n+' / 4',controller.signal,model.value)
         .then(result=>{
           if(!d.open)return;
           job=null;patch=result;
@@ -349,7 +345,7 @@ function openRepair(pointMode=false,kind='erase'){
   if(pointMode){zoomed=true;zoomButton.textContent='适合';resize();stage.scrollTo((stage.scrollWidth-stage.clientWidth)/2,(stage.scrollHeight-stage.clientHeight)/2)}
 }
 eraseButton.onclick=()=>openRepair();
-eraseButton.title='智能消除 · 本机生成';
+eraseButton.title='智能消除 · FLUX.2';
 searchEntries.push(['智能消除 去杂物 创成式填充',()=>openRepair()]);
 
 // Spot repair uses the live photo, with an explicit apply/cancel transaction.
@@ -520,7 +516,7 @@ function openPortraitAI(i){
   async function generate(){
     if(busy||!tile)return;
     busy=true;update();controller=new AbortController();
-    note.textContent='正在加载本机模型，请稍候…';
+    note.textContent='正在生成，请稍候…';
     try{
       const result=await runKlein(tile.rgb,'portrait','',n=>note.textContent='正在精修面部 · '+n+' / 4',controller.signal);
       if(!d.open)return;

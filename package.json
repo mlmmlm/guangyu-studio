@@ -1,18 +1,18 @@
 {
   "name": "luma-studio",
-  "version": "17.0.0",
+  "version": "21.0.0",
   "private": true,
   "description": "光屿修图工作台",
   "main": "desktop/main.cjs",
   "scripts": {
     "dev": "node desktop/serve.cjs",
     "desktop": "electron .",
-    "build:web": "node mobile/build.cjs",
+    "build:web": "node desktop/cloud-bundle.cjs && node mobile/build.cjs",
     "build:desktop": "electron-builder",
     "mobile:sync": "npm run build:web && cap sync",
     "test": "node --test tests/*.test.cjs",
-    "prebuild:desktop": "node scripts/build-people.cjs",
-    "predesktop": "node scripts/build-people.cjs"
+    "prebuild:desktop": "node desktop/cloud-bundle.cjs && node scripts/build-people.cjs",
+    "predesktop": "node desktop/cloud-bundle.cjs && node scripts/build-people.cjs"
   },
   "dependencies": {
     "@capacitor/core": "^7.0.0",
@@ -45,6 +45,7 @@
       "zoom-math.js",
       "zoom-gestures.js",
       "portrait-detail.js",
+      "local-vision.js",
       "ai-retouch.js",
       "retouch-engine.js",
       "pro-retouch.js",
@@ -68,6 +69,8 @@
       "library.css",
       "desktop/preload.cjs",
       "desktop/ai-engine.cjs",
+      "desktop/cloud-*",
+      "desktop/cloud.html",
       "desktop/klein-manifest.json",
       "desktop/folder.cjs",
       "ui.css",

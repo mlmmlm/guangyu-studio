@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>光屿 · 设置</title>
+<style>
+*{box-sizing:border-box}body{background:#171819;color:#f4f4f5;margin:25px 28px;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Microsoft YaHei",sans-serif}
+[hidden]{display:none!important}header,footer,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:10px}
+h1{font-size:22px;margin:0;letter-spacing:.25px}strong{font-size:15px}p{margin:9px 0;color:#bec3c7}small{display:block;color:#a7aeb5;font-size:12px}
+#status{padding:5px 12px;background:#203735;color:#9fe4d6;border-radius:18px;font-size:12px}
+section{padding:17px 18px;background:#232527;border-radius:12px;margin:14px 0}
+button,input,select{font:inherit;border:0;border-radius:7px}button,select{cursor:pointer;color:#f7f7f7;background:#393c3e;padding:8px 13px}button:hover{filter:brightness(1.16)}
+button:disabled{opacity:.48;cursor:default}button.link{padding:3px 0;background:none;color:#92dcd4}button.danger{color:#ffbca2;font-size:12px}
+nav{margin:18px 0 0;background:#0f1011;padding:4px;gap:4px;border-radius:11px}
+nav button{flex:1;background:transparent;color:#adb2b7;padding:9px 5px;white-space:nowrap}
+nav button[aria-pressed=true]{background:#393b3e;color:#fff;font-weight:600}
+input:not([type=checkbox]){display:block;width:100%;margin:5px 0 11px;color:#fff;background:#141517;border:1px solid #3c3f43;padding:9px 10px}input:focus{outline:1px solid #92dcd4}
+input[type=checkbox]{accent-color:#ffcf40;vertical-align:middle;margin:0 7px 2px 0}
+#apply{background:#ffcf40;color:#201a0c;font-weight:600;margin-left:auto}
+#notice{min-height:37px;margin:10px 0;color:#a9e0d9;font-size:13px}#notice.bad{color:#ffb39c}
+footer{border-top:1px solid #303236;padding-top:14px}footer small{max-width:80%}
+#native{line-height:1.8;margin:12px 0 4px}#native strong{color:#bde3d9}#notice:empty{min-height:18px}
+#folderPath{display:block;overflow:auto;white-space:nowrap;margin:6px 0;background:#17191b;color:#e6e8ea;padding:7px 10px;border-radius:6px;user-select:all;font:13px/1.5 monospace}
+#folder .row{justify-content:flex-start;flex-wrap:wrap}#pickFolder{color:#adede2;background:#314542}#resetFolder{margin-left:auto}
+#bundle{display:flex;align-items:center;gap:12px;font-size:13px;color:#c9ced3;margin-top:15px}#bundle b{color:#95dfce}#bundle.bad b{color:#ffb39c}
+button:focus-visible,select:focus-visible{outline:2px solid #92dcd4;outline-offset:2px}
+#notice{min-height:21px}#native strong.missing{color:#ffd492}
+@media(max-height:700px){body{margin:15px 21px}section{padding:12px 14px;margin:10px 0}nav{margin-top:9px}p{margin:6px 0}}
+#settingsNav{margin:0 0 15px}#settingsNav button{padding:6px 13px}
+#software h1{font-size:23px}#software label{display:block;margin:16px 0 4px}
+#software progress{width:100%;accent-color:#94dfcf}
+#software section{padding:22px;margin-top:22px}
+#perform{background:#ffcf40;color:#151515;font-weight:600}#softwareStatus{min-height:44px}
+#softwareStatus.bad{color:#ffb39c}#software .version{font-size:28px;letter-spacing:-1px}
+</style></head>
+<body>
+<nav id="settingsNav" aria-label="设置类别"><button id="aiTab" aria-pressed="true">AI 生成</button><button id="updatesTab" aria-pressed="false">软件更新</button></nav>
+<main id="software" hidden>
+<header><h1>软件更新</h1><button id="site" class="link">光屿官网 ↗</button></header>
+<section>
+<small>当前版本</small><strong id="installedVersion" class="version"></strong>
+<p id="softwareStatus" role="status"></p><progress id="progress" max="100" hidden></progress>
+<div class="row"><button id="check">检查更新</button><button id="perform" hidden>下载更新</button></div>
+<p><small id="checked"></small></p></section>
+<section><strong>自动更新</strong>
+<label><input type="checkbox" id="automatic">自动检查新版本</label>
+<small>每天向 GitHub 查询一次正式版。检查更新不会发送照片或项目内容。</small>
+<label><input type="checkbox" id="preload">发现新版时在后台下载</label>
+<small>下载完成后会核对文件大小与 SHA-256。由你决定何时安装。</small>
+</section>
+<footer><small id="installHint"></small><button id="finishUpdates">完成</button></footer>
+</main>
+<main id="aiSettings"><header><h1>FLUX.2 生成设置</h1><span id="status">正在检查…</span></header>
+<p>选择祛路人、面部重绘、智能消除等工具使用的生成服务。</p>
+<div id="bundle" role="status"><b id="bundleState">正在检查识别模型…</b><small id="bundleDetail"></small></div>
+<nav aria-label="生成方式"><button data-tab="local">本机运行</button><button data-tab="cloud">Cloudflare</button><button data-tab="server">自建服务器</button></nav>
+<section>
+<div class="row"><strong id="title"></strong><button id="dashboard" class="link" hidden>打开控制台 ↗</button>
+<select id="device" aria-label="本机运行环境" hidden><option value="local">Apple 芯片 · MLX</option><option value="loopback">本机服务 · NVIDIA</option></select></div>
+<p id="desc"></p>
+<div id="folder" hidden>
+<div id="native" hidden><strong id="installed"></strong></div>
+<output id="folderPath" aria-label="当前模型路径" tabindex="0"></output>
+<div class="row"><button id="pickFolder">选择文件夹…</button><button id="refresh">重新检测</button><button id="openTrash" class="link">打开废纸篓</button><button id="resetFolder" class="link">恢复默认路径</button></div>
+<p><small id="hint"></small></p></div>
+<div id="credentials" hidden>
+<label id="accountLabel">账户 ID<input id="account" autocomplete="off" spellcheck="false"></label>
+<label id="urlLabel">服务地址<input id="url" type="url" autocomplete="off" spellcheck="false" placeholder="https://ai.example.com"></label>
+<label><span id="keyLabel"></span><input id="token" type="password" autocomplete="off"></label>
+<label id="consentLabel"><input id="consent" type="checkbox"><span id="consentText"></span></label>
+</div>
+</section>
+<div class="row"><button class="link danger" id="disconnect" hidden>清除已存凭据</button><button id="apply" disabled>启用</button></div>
+<div id="notice" role="status"></div>
+<footer><small id="foot">本地识别不变。仅在确认启用后切换，失败时不会自动改用其他服务。</small><button id="close">完成</button></footer>
+<button class="link danger" id="trash" hidden>移除本机 FLUX.2…</button>
+</main><script src="./cloud-ui.js"></script><script src="./cloud-updates-ui.js"></script></body></html>

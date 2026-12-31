@@ -79,6 +79,11 @@ function thumb(i,size=250,edited=false){
   c.width=Math.max(1,Math.round(i.img.naturalWidth*z));c.height=Math.max(1,Math.round(i.img.naturalHeight*z));
   c.getContext('2d').drawImage(i.img,0,0,c.width,c.height);return c;
 }
+const coverCache=new WeakMap();
+function projectCover(i){
+  if(!coverCache.has(i.img))coverCache.set(i.img,thumb(i).toDataURL('image/jpeg',.8));
+  return coverCache.get(i.img);
+}
 function queueSave(){
   if(!libraryReady||!items.length||receiving)return;
   clearTimeout(saveTimer);saveTimer=setTimeout(saveNow,750);
@@ -91,7 +96,7 @@ function saveNow(){
   if(lastStored===fingerprint)return saveQueue;
   lastStored=fingerprint;
   const list=items.slice(),meta={id:projectId,name:projectName,owner,kind:projectKind,time:Date.now(),active,count:list.length,
-    edited:list.filter(i=>i.past.length||i.edited).length,covers:list.slice(0,3).map(i=>thumb(i).toDataURL('image/jpeg',.8))};
+    edited:list.filter(i=>i.past.length||i.edited).length,covers:list.slice(0,3).map(projectCover)};
   const records=list.map(i=>({name:i.name,settings:clone(i.settings),meta:clone(photoMeta(i)),edited:!!(i.past.length||i.edited)}));
   saveQueue=saveQueue.then(async()=>{
     for(let j=0;j<list.length;j++){
@@ -103,7 +108,7 @@ function saveNow(){
   return saveQueue;
 }
 function releasePhotos(){
-  previewPhoto=null;previewBases.clear();portraitFrames.length=0;draggingTone=false;clearTimeout(settlePreview);
+  previewPhoto=null;previewBases.clear();portraitFrames.length=0;draggingTone=false;livePointer=null;panelRefreshPending=false;clearTimeout(settlePreview);
   for(const i of items)if(i.src.startsWith('blob:'))URL.revokeObjectURL(i.src);
   items=[];selected.clear();active=0;lastStored='';projectId='';projectName='';projectKind='照片';owner='我创建的';
   mode='edit';tool='hand';zoom='fit';maskPreview=false;maskId=null;photoFilter='all';filter.value='all';
@@ -139,8 +144,10 @@ async function receiveFiles(files,fresh,then){
     const added=items.slice(previous);items=items.slice(0,previous);releasePhotos();
     items=added;active=0;selected=new Set([0]);
   }
-  if(then)then();else if(fresh&&items.length>1)openGallery();else editPhoto();
-  refresh(true);queueSave();
+  if(then){refresh(true);then()}
+  else if(fresh&&items.length>1){openGallery();refresh(true)}
+  else editPhoto();
+  queueSave();
 }
 $('file').onchange=async e=>{
   const files=Array.from(e.target.files),fresh=importAsProject||!items.length,then=importAction;
@@ -271,6 +278,29 @@ $('projectFile').onchange=async e=>{
 };
 const homeLinks=[['主页','home',()=>goHome()],['AI 工具箱','spark',showTools],['本地项目','folder',()=>goHome('本地项目')],['云空间','cloud',projectControls],['选片交付','sync',showDelivery],['回收站','trash',()=>goHome('回收站')]];
 for(const [name,ic,fn] of homeLinks)action(homeAside,name,fn,ic);
+if(window.localAI?.cloudSettings){
+  const openCloud=()=>window.localAI.cloudSettings();
+  const cloudButton=action(homeAside,'FLUX.2 设置',openCloud,'cloud');
+  const updateButton=action(homeAside,'软件更新',()=>window.localAI.cloudSettings('updates'),'info');
+  window.localAI.onUpdate?.(s=>{
+    const title=s.phase==='ready'?'安装更新':s.phase==='downloading'?'下载中 '+s.percent+'%':s.next?'发现新版本':'软件更新';
+    updateButton.querySelector('span').textContent=title;
+    updateButton.classList.toggle('gy-upgrade',!!s.next);
+  });
+  searchEntries.push(['设置 软件更新 检查更新 自动更新 官网 版本',()=>window.localAI.cloudSettings('updates')]);
+  const quickAI=button(studioRight,'AI 设置',openCloud);
+  quickAI.id='gyAISettings';quickAI.title='查看内置识别模型，切换 FLUX.2 生成方式和模型位置';
+  const displayCloud=s=>{
+    if(!s)return;
+    const label={cloud:'云端',server:'服务器',local:'本机',loopback:'本机',off:'设置'}[s.mode]||'设置';
+    cloudButton.querySelector('span').textContent='FLUX.2 · '+(s.ready?label:'设置');
+    quickAI.title='内置识别 · FLUX.2 '+(s.ready?label:'未配置')+' · 点击修改';
+    cloudButton.title=s.mode==='cloud'&&s.ready?'Cloudflare · 本机今日剩余 '+s.remaining+' 次请求':'FLUX.2 设置 · 本机 / Cloudflare / 自建服务器';
+  };
+  window.localAI.cloudInfo().then(displayCloud);
+  window.localAI.onCloud(displayCloud);
+  searchEntries.push(['FLUX.2 设置 模型 目录 路径 本机 云端 AI Cloudflare 自建服务器',openCloud]);
+}
 action(homeAside,'使用指南',()=>{}, 'info','gy-guide').onclick=()=>{
   const {body}=cpModal('光屿修图 · 使用指南');
   for(const t of ['拖入照片建立本机项目。单击选中，双击进入精修，按住 ⌘ 或 Ctrl 多选。','P 留用，X 排除，数字 0–5 评分。AI 挑图仅给出建议，原片保持不变。','联机支持相机预览和接收目录。项目备份可保存到系统云盘。'])cpNote(body,t);
@@ -360,7 +390,7 @@ async function reviewPhoto(i,previous=[]){
   let face,faceOK=false;
   if(checksEnabled['疑似闭眼']){
     try{
-      await aiInit();const faces=aiFace.detect(src).faceLandmarks||[];faceOK=true;
+      const faces=(await localVision(src,'face')).faceLandmarks;faceOK=true;
       for(const points of faces){
         const dist=(a,b)=>Math.hypot((points[a].x-points[b].x)*w,(points[a].y-points[b].y)*h);
         if(dist(159,145)/dist(33,133)<.16&&dist(386,374)/dist(362,263)<.16&&!issues.includes('疑似闭眼'))issues.push('疑似闭眼');
@@ -604,35 +634,53 @@ function beginLibrary(){
 }
 
 // Fast previews while dragging. The full renderer always runs when the gesture ends.
-let fastPreview=true,draggingTone=false,rgbFrame=0;
-const liveButton=button(studioRight,'实时调色',()=>{
-  fastPreview=!fastPreview;draggingTone=false;clearTimeout(settlePreview);liveButton.textContent=fastPreview?'实时调色':'全效果';
-  liveButton.classList.toggle('active',fastPreview);schedule();
-},true);
-liveButton.id='gyLive';liveButton.title='拖动时使用较小的预览，松开后恢复清晰度';studioRight.prepend(liveButton);
-let settlePreview;
-function finishPreview(){
+let fastPreview=true,draggingTone=false,rgbFrame=0,settlePreview,livePointer=null;
+try{fastPreview=localStorage.getItem('gy-adaptive-preview')!=='off'}catch{}
+const liveBudget=adaptivePreview();
+const liveButton=button(studioRight,'智能预览',()=>{
+  fastPreview=!fastPreview;
+  try{localStorage.setItem('gy-adaptive-preview',fastPreview?'on':'off')}catch{}
+  livePointer=null;endInteractive();refreshLiveButton();
+  toast(fastPreview?'拖动时加速，停止后自动恢复画质':'始终以所选画质预览');
+},fastPreview);
+function refreshLiveButton(){
+  liveButton.textContent=fastPreview?'智能预览':'全画质';
+  liveButton.setAttribute('aria-pressed',String(fastPreview));
+  liveButton.classList.toggle('active',fastPreview);
+  liveButton.title=fastPreview?'拖动时自动调整清晰度，停止后恢复所选画质。点击关闭。':'始终按所选画质预览。点击开启智能加速。';
+}
+liveButton.id='gyLive';refreshLiveButton();studioRight.prepend(liveButton);
+let panelRefreshPending=false;
+function endInteractive(){
   clearTimeout(settlePreview);
-  settlePreview=setTimeout(()=>{if(draggingTone){draggingTone=false;schedule()}},70);
+  if(!draggingTone)return;
+  draggingTone=false;
+  if(panelRefreshPending){panelRefreshPending=false;renderPanel()}
+  schedule();
+}
+function finishPreview(){
+  clearTimeout(settlePreview);settlePreview=setTimeout(endInteractive,180);
 }
 function bindPreviewSliders(root){
-root.addEventListener('pointerdown',e=>{
-  if(!fastPreview||!e.target.closest('input[type=range],canvas,.cp-editor-ring,.cp-wheel,svg'))return;
-  clearTimeout(settlePreview);draggingTone=true;
-},true);
-root.addEventListener('input',e=>{
-  if(fastPreview&&e.target.matches('input[type=range]')&&!e.target.matches(':active')){
-    draggingTone=true;finishPreview();
-  }
-},true);
+  root.addEventListener('pointerdown',e=>{
+    if(!fastPreview||!e.target.closest('input[type=range],canvas,.cp-editor-ring,.cp-wheel,svg'))return;
+    clearTimeout(settlePreview);livePointer=e.pointerId;draggingTone=true;
+  },true);
+  root.addEventListener('input',e=>{
+    if(fastPreview&&e.target.matches('input[type=range]')){
+      draggingTone=true;
+      if(livePointer===null)finishPreview();
+    }
+  },true);
 }
 bindPreviewSliders($('panel'));
 for(const type of ['pointerup','pointercancel','blur'])window.addEventListener(type,e=>{
-  if(draggingTone&&(type!=='blur'||e.target===window))finishPreview();
+  if(type==='blur'?e.target!==window:e.pointerId!==livePointer)return;
+  livePointer=null;if(draggingTone)finishPreview();
 },true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){livePointer=null;endInteractive()}});
 const normalLimit=previewLimit;
-const livePortraitEdge=1320;
-previewLimit=img=>draggingTone?Math.min(normalLimit(img),rail==='portrait'?livePortraitEdge:880):normalLimit(img);
+previewLimit=img=>draggingTone?liveBudget.edge(normalLimit(img),rail==='portrait'):normalLimit(img);
 const qualityMenu=el($('drop'),'select','gy-preview-quality');
 qualityMenu.setAttribute('aria-label','预览画质');
 qualityMenu.title='仅影响预览，导出仍可选原尺寸';

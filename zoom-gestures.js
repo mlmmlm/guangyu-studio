@@ -1,6 +1,10 @@
 // Keep the image under the gesture center while zooming the preview.
 const previewArea=$('canvasArea'),previewCanvas=$('canvas');
 const previewTouches=new Map(),previewSynthetic=new WeakSet();
+function refineZoom(){
+  const i=current();if(!i)return;
+  if(Math.abs(Math.max(previewCanvas.width,previewCanvas.height)-previewLimit(i.img))>1)schedule();
+}
 let previewPinch=null,previewWheelTimer,previewFrame=0,previewTap=null;
 function previewFlushPinch(){
   if(previewFrame){cancelAnimationFrame(previewFrame);previewFrame=0}
@@ -31,16 +35,16 @@ function previewZoomAt(scale,clientX,clientY,anchor){
   const fit=previewFitScale(),v=Math.max(fit,Math.min(4,scale));
   zoom=v<=fit*1.001?'fit':String(v);
   const select=$('zoom');let custom=select.querySelector('[data-custom-zoom]');
-  if(custom)custom.remove();
   if(zoom!=='fit'&&!['0.5','1','2'].includes(zoom)){
-    custom=document.createElement('option');custom.dataset.customZoom='true';custom.value=zoom;
-    custom.textContent=Math.round(v*100)+'%';select.append(custom);
-  }
+    if(!custom){custom=document.createElement('option');custom.dataset.customZoom='true';select.append(custom)}
+    custom.value=zoom;
+    custom.textContent=Math.round(v*100)+'%';
+  }else custom?.remove();
   select.value=zoom;fitCanvas();
   const after=previewCanvas.getBoundingClientRect();
   previewArea.scrollLeft+=after.left+a.x*after.width-clientX;
   previewArea.scrollTop+=after.top+a.y*after.height-clientY;
-  updateGuides();
+  // fitCanvas also updates the guides.
 }
 function previewCenter(){
   const [a,b]=[...previewTouches.values()];
@@ -105,21 +109,29 @@ function previewTouchEnd(e){
         left.startX=left.x;left.startY=left.y;left.left=previewArea.scrollLeft;left.top=previewArea.scrollTop;
         left.edit=false;left.editing=false;left.moved=true;
       }
-      schedule();
+      refineZoom();
     }
   }else if(e.type==='pointerup'&&!t.edit&&!t.moved&&!previewTouches.size){
     const now=performance.now();
     if(previewTap&&now-previewTap.time<300&&Math.hypot(t.x-previewTap.x,t.y-previewTap.y)<28){
       const fit=previewFitScale(),scale=previewScale();
       previewZoomAt(scale>fit*1.08?fit:Math.min(4,Math.max(1,fit*2)),t.x,t.y);
-      previewTap=null;schedule();
+      previewTap=null;refineZoom();
     }else previewTap={time:now,x:t.x,y:t.y};
   }
 }
 previewArea.addEventListener('pointerup',previewTouchEnd,true);
 previewArea.addEventListener('pointercancel',previewTouchEnd,true);
+let wheelFrame=0,wheelTotal=0,wheelX,wheelY;
 previewArea.addEventListener('wheel',e=>{
   if(!e.ctrlKey&&!e.metaKey||!current())return;
-  e.preventDefault();previewZoomAt(previewScale()*Math.exp(-previewWheelDelta(e.deltaY,e.deltaMode,previewArea.clientHeight)*.0028),e.clientX,e.clientY);
-  clearTimeout(previewWheelTimer);previewWheelTimer=setTimeout(schedule,180);
+  e.preventDefault();
+  wheelTotal+=previewWheelDelta(e.deltaY,e.deltaMode,previewArea.clientHeight);
+  wheelX=e.clientX;wheelY=e.clientY;
+  if(!wheelFrame)wheelFrame=requestAnimationFrame(()=>{
+    wheelFrame=0;
+    previewZoomAt(previewScale()*Math.exp(-wheelTotal*.0028),wheelX,wheelY);
+    wheelTotal=0;
+  });
+  clearTimeout(previewWheelTimer);previewWheelTimer=setTimeout(refineZoom,240);
 },{passive:false});
