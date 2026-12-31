@@ -1,5 +1,14 @@
 // Desktop workspace with a scrollable set of portrait groups.
-const portraitOpenGroups=new Set();
+const portraitOpenGroups=new Set([G1]);
+let studioShapeTab='脸型',studioBlemishDetails=false,studioFrequencyDetails=false;
+function studioShapeGroup(name){
+  if(/3D|立体|苹果肌|脸颊提拉|全脸提拉/.test(name))return '3D塑颜';
+  if(/眉/.test(name))return '眉毛';
+  if(/眼/.test(name))return '眼睛';
+  if(/鼻/.test(name))return '鼻子';
+  if(/嘴|唇/.test(name))return '嘴巴';
+  return '脸型';
+}
 let portraitNavGroup=G1,portraitPanelScroll=0,portraitScrollListener=null;
 const portraitProfiles=['自然','女','男','儿童','长辈女','长辈男'];
 function safePortraitProfile(v){return portraitProfiles.includes(v)?v:'自然'}
@@ -36,10 +45,12 @@ function portraitResetGroup(group){
   const i=current();if(!i)return;snapshot();
   for(const d of fineGroups[group])for(const key of Object.keys(i.settings.fine||{}))
     if(key.split(':')[1]===d.id&&(fineAllPeople||key===fineKey(d)))delete i.settings.fine[key];
-  if(group===G3)delete i.settings.shape;
+  if(group===G2)delete i.settings.skinTarget;
+  if(group===G3){delete i.settings.shape;delete i.settings.faceBrush}
   if(group===G11)delete i.settings.bodyAmounts;
   clearPreset(i);renderPanel();schedule();
 }
+const portraitGenerators={[G1]:['eye', 'neck', 'skin', 'folds', 'tattoo', 'bodyHair'],[G2]:['oil'],[G5]:['teeth'],[G6]:['openEyes', 'gaze', 'glasses'],[G4]:['smile'],[G8]:['bangs'],[G7]:['makeup'],[G9]:['hand'],[G10]:['feet'],[G11]:['arms', 'repairBG']};
 function portraitFillGroup(body,group){
   const i=current(),defs=fineGroups[group];
   if(group===G1||group===G2){
@@ -56,11 +67,29 @@ function portraitFillGroup(body,group){
       c.checked?unlinkedFine.delete(group):unlinkedFine.add(group)};
     l.append(c,'左右联动');body.append(l);
   }
-  if(group===G1)toolButtons(body,[['污点修复画笔',()=>{tool='spot';mode='edit';updateButtons()}]]);
+  if(group===G1)toolButtons(body,[['AI 精修',()=>launchStudioFace()],['AI 祛双下巴',()=>openRepair(false,'chin')]]);
+  if(group===G8)toolButtons(body,[['AI 补缺发',()=>openRepair(false,'hair')],['头发反重力',()=>openRepair(false,'volume')],['祛碎发',()=>openRepair(false,'stray')]]);
+  if(portraitGenerators[group]&&typeof editModes!=='undefined'){
+    const local=el(body,'div','gy-generators');
+    toolButtons(local,portraitGenerators[group].map(k=>[editModes[k],()=>openRepair(false,k)]));
+    localModelReady().then(ok=>{if(!ok&&local.isConnected)local.hidden=true});
+  }
+  if(group===G4){
+    el(body,'div','portrait-subheading','笑容管理');
+    toolButtons(body,[['露齿笑',()=>openRedraw('grin')],['抿嘴笑',()=>openRedraw('closedSmile')],['闭合嘴巴',()=>openRedraw('closeLips')]]);
+  }
+  if(group===G1&&matchMedia('(max-width:700px)').matches)toolButtons(body,[['污点修复画笔',()=>{tool='spot';mode='edit';updateButtons()}]]);
   if(group===G3){
-    const label=document.createElement('div');label.className='portrait-subheading';label.textContent='脸型预设';body.append(label,shapeGrid());
+    toolButtons(body,[['手动推脸',()=>openFaceBrush(true)],['液化',()=>openFaceBrush(false)]]);
+    const label=document.createElement('div');label.className='portrait-subheading';label.textContent='脸型选择';body.append(label,shapeGrid());
     const shape=i?.settings.shape;
     if(shape)control(body,'shape-amount','预设强度',0,100,shape.amount,v=>{if(current()?.settings.shape){current().settings.shape.amount=v;mode='edit'}});
+  }
+  if(group===G3){
+    const tabs=document.createElement('div');tabs.className='gy-shape-tabs';body.append(tabs);
+    for(const tab of ['脸型','3D塑颜','眉毛','眼睛','鼻子','嘴巴'])button(tabs,tab,()=>{
+      studioShapeTab=tab;body.replaceChildren();portraitFillGroup(body,group);
+    },tab===studioShapeTab);
   }
   if(group===G11&&i){
     control(body,'body-reshape','整体塑形强度',0,100,i.settings.bodyAmounts?.[i.settings.personIndex||0]||0,v=>{
@@ -76,9 +105,11 @@ function portraitFillGroup(body,group){
   const headings=new Map((portraitGroupHeadings[group]||[]).map(([label,name])=>[name,label]));
   for(let n=0;n<defs.length;n++){
     const d=defs[n];
+    if(group===G3&&studioShapeGroup(d.name)!==studioShapeTab)continue;
     if(headings.has(d.name)){const h=document.createElement('div');h.className='portrait-subheading';h.textContent=headings.get(d.name);body.append(h)}
     if(d.side==='左'&&defs[n+1]?.pair===d.pair){
-      const title=document.createElement('div');title.className='portrait-pair-title';title.textContent=d.name.slice(0,-1);body.append(title);
+      const title=document.createElement('div');title.className='portrait-pair-title';const base=d.name.slice(0,-1);
+      title.textContent=group===G3?({'眉毛高度':'位置','眉毛粗细':'粗细','眉毛形状':'形状','眉毛倾斜':'倾斜','眼睛大小':'整体大小','眼睛倾斜':'倾斜','嘴部露龈调整':'露龈调整'})[base]||base:base;body.append(title);
       const pair=document.createElement('div');pair.className='fine-pair';body.append(pair);
       for(const v of [d,defs[++n]]){
         fineRow(pair,v);const row=pair.lastElementChild;row.querySelector('.fine-head span').textContent=v.side;
@@ -86,19 +117,65 @@ function portraitFillGroup(body,group){
       }
     }else{
       let target=body;
-      if(group===G1&&n===0){blemish=document.createElement('section');blemish.className='gy-blemish';body.append(blemish);target=blemish}
-      if(group===G1&&n>0&&n<4)target=blemish;
+      const master=d.name==='祛斑祛痘'||d.name==='高低频磨皮（脸部）';
+      const child=(group===G1&&n>0&&n<4)||d===frequencyHigh||d===frequencyLow;
+      if(master){
+        blemish=document.createElement('section');
+        const expanded=group===G1?studioBlemishDetails:studioFrequencyDetails;
+        blemish.className=expanded?'gy-blemish':'gy-blemish compact';
+        body.append(blemish);
+      }
+      if(master||child)target=blemish;
+      if(group===G1&&d.name==='祛痣'){
+        const toggle=document.createElement('label'),check=document.createElement('input');toggle.className='gy-mole';
+        check.type='checkbox';check.checked=!!i?.settings.fine?.[fineKey(d)]?.value;
+        check.onchange=()=>{if(i){snapshot(i);updateFineValue(i,d,check.checked?100:0)}};
+        toggle.append('祛痣',check);target.append(toggle);continue;
+      }
       fineRow(target,d);
-      if(group===G1&&n===0){
-        const more=button(target.querySelector('.fine-head'),'▾',()=>{
-          const collapsed=target.classList.toggle('compact');more.textContent=collapsed?'▸':'▾';
-          more.setAttribute('aria-expanded',String(!collapsed));
+      if(child){
+        const first=target.querySelector('input[type=range]');
+        target.lastElementChild.querySelectorAll('input').forEach(el=>el.disabled=!Number(first.value));
+      }
+      if(master){
+        const more=button(target.querySelector('.fine-head'),target.classList.contains('compact')?'▸':'▾',()=>{
+          const collapsed=target.classList.toggle('compact');
+          if(group===G1)studioBlemishDetails=!collapsed;else studioFrequencyDetails=!collapsed;
+          more.textContent=collapsed?'▸':'▾';more.setAttribute('aria-expanded',String(!collapsed));
         });
-        more.setAttribute('aria-label','祛斑祛痘细分');more.setAttribute('aria-expanded','true');
+        more.setAttribute('aria-label',d.name+'细分');more.setAttribute('aria-expanded',String(!target.classList.contains('compact')));
       }
       target.lastElementChild.querySelector('.fine-locate').onclick=()=>{
         fineSelected=d.id;fineGroup=group;renderPanel();$('panel').querySelector('.fine-region')?.scrollIntoView({block:'nearest'});
       };
+    }
+  }
+  if(group===G1||group===G2){
+    let part;
+    for(const node of [...body.children]){
+      if(node.classList.contains('portrait-subheading')){
+        part=document.createElement('section');part.className='gy-skin-part';node.before(part);
+      }
+      if(part)part.append(node);
+    }
+    const first=body.querySelector('.gy-skin-part');
+    if(first)first.append(body.querySelector('.portrait-flags'));
+    if(group===G2){
+      const stack=el(body,'div','rd-links');
+      button(stack,'AI 全身肤色统一 · 吸管',()=>openTone());
+      for(const [id,name] of [['light','AI 补光'],['deShadow','祛除面部阴影'],['softShadow','柔化阴影'],['redraw','AI 面部重绘']]){
+        const b=button(stack,name,()=>openRedraw(id));
+        const thumb=el(b,'canvas');thumb.width=112;thumb.height=56;b.prepend(thumb);
+        const f=i?.settings.aiFaces?.[i.settings.personIndex||0]?.face;
+        if(!i||!f){thumb.hidden=true;continue}
+        const src=$('canvas'),w=src.width,h=src.height,side=2.3*Math.max(f.rx*w,f.ry*h);
+        if(!side||!w||!h)continue;
+        const ctx=thumb.getContext('2d');
+        ctx.drawImage(src,f.x*w-side/2,f.y*h-side/2,side,side,0,0,56,56);
+        const glyph={light:'☀',deShadow:'◐',softShadow:'◑',redraw:'✧'}[id];
+        ctx.fillStyle='#29292c';ctx.fillRect(56,0,56,56);
+        ctx.font='32px sans-serif';ctx.fillStyle='#ffdc52';ctx.textAlign='center';ctx.fillText(glyph,84,39);
+      }
     }
   }
 }
@@ -150,15 +227,20 @@ renderPanel=function(){
   p.replaceChildren();
   const sticky=document.createElement('div');sticky.className='portrait-sticky';p.append(sticky);
   const profiles=document.createElement('div');profiles.className='scope portrait-scope portrait-profiles';sticky.append(profiles);
-  for(const name of portraitProfiles){
+  for(const name of portraitProfiles.slice(1)){
     const selected=safePortraitProfile(current()?.settings.portraitProfile)===name;
-    const b=button(profiles,name,()=>{const i=current();if(!i)return;snapshot();i.settings.portraitProfile=name;renderPanel()},selected);
+    const b=button(profiles,name,()=>{const i=current();if(!i)return;snapshot();i.settings.portraitProfile=selected?'自然':name;renderPanel()},selected);
     b.title='手动选择一键精修风格';b.setAttribute('aria-pressed',String(selected));
   }
   for(const [name,all] of [['单人',false],['所有人',true]]){
     const b=button(profiles,name,()=>{fineAllPeople=all;renderPanel()},fineAllPeople===all);
     b.setAttribute('aria-pressed',String(fineAllPeople===all));
   }
+  const linked=button(profiles,'⇄',()=>{
+    const on=unlinkedFine.has(G3);
+    for(const [g,list] of Object.entries(fineGroups))for(const key of [g,...list.filter(d=>d.pair).map(d=>d.pair)])on?unlinkedFine.delete(key):unlinkedFine.add(key);
+    renderPanel();
+  },!unlinkedFine.has(G3));linked.title='左右联动';linked.setAttribute('aria-label','所有分类左右联动');
   const scope=document.createElement('div');scope.className='portrait-person-controls';
   const peopleBox=document.createElement('details');peopleBox.className='portrait-person-menu';
   const focus=button(document.querySelector('.inspector-head'),'⌖',()=>{peopleBox.open=!peopleBox.open});
