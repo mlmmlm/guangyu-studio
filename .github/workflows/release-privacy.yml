@@ -1,0 +1,41 @@
+name: Release privacy check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-privacy.yml', 'scripts/check-privacy.cjs', 'scripts/check-release.sh']
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check tracked files and reachable history
+        run: node scripts/check-privacy.cjs --history
+      - name: Test cloud profile isolation and privacy filters offline
+        run: node --test tests/cloud-ai.test.cjs tests/privacy.test.cjs
+      - name: Check public downloads against GitHub digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest"
+          curl -fsSL --retry 2 "$api" > "$RUNNER_TEMP/release.json"
+          tag="$(jq -er .tag_name "$RUNNER_TEMP/release.json")"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "Checking $tag"
+          for file in Guangyu-mac-arm64.zip Guangyu-mac-x64.zip Guangyu-Setup-x64.exe Guangyu-FLUX-server.zip SHA256SUMS.txt; do
+            digest="$(jq -er --arg file "$file" '.assets[] | select(.name==$file) | .digest' "$RUNNER_TEMP/release.json")"
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            curl -fsSL --proto '=https' --retry 2 "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$file" -o "release/$file"
+            echo "${digest#sha256:}  release/$file" | sha256sum -c -
+          done
+      - name: Inspect all four packages without running them
+        run: bash scripts/check-release.sh
