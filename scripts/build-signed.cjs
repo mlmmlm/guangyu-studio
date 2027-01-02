@@ -2,6 +2,7 @@
 // Run on the target OS, with signing keys in that OS's certificate store.
 // No uploading to GitHub. Only the Mac notarization archive is sent to Apple.
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const pkg = require('../package.json');
@@ -52,8 +53,17 @@ async function main() {
   run(process.execPath,['desktop/cloud-bundle.cjs']);
   const {build,Platform,Arch} = require('electron-builder');
   fs.mkdirSync('release',{recursive:true});
-  fs.mkdirSync('dist',{recursive:true});
-  const staging = fs.mkdtempSync(path.resolve('dist','signed-'));
+  // Finder metadata on synced project folders can invalidate strict bundle checks.
+  // Keep uncompressed builds outside the project, including notarization submissions.
+  const staging = fs.mkdtempSync(path.join(os.tmpdir(),'guangyu-sign-'));
+  try {
+    await buildArtifacts(staging,build,Platform,Arch);
+  } finally {
+    fs.rmSync(staging,{recursive:true,force:true,maxRetries:3});
+  }
+}
+
+async function buildArtifacts(staging,build,Platform,Arch) {
   const artifacts = [];
   for (const arch of windows ? ['x64'] : ['arm64','x64']) {
     const output = path.join(staging,arch);
@@ -85,6 +95,12 @@ async function main() {
     const name = 'Guangyu-mac-'+arch+'.zip';
     const final = path.join(output,name);
     run('ditto',['-c','-k','--keepParent',bundle,final]);
+    const verify = path.join(output,'verify');
+    run('ditto',['-x','-k',final,verify]);
+    const extracted = path.join(verify,path.basename(bundle));
+    checkApple(extracted);
+    run('xcrun',['stapler','validate',extracted]);
+    run('spctl',['--assess','--type','execute',extracted]);
     artifacts.push([final,name]);
   }
   for (const [,name] of artifacts)

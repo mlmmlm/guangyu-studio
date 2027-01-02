@@ -99,7 +99,7 @@ xcrun notarytool store-credentials "guangyu-notary"
 node scripts/build-signed.cjs
 ```
 
-脚本依次为 Apple 芯片和 Intel 编译人物识别工具，启用强化运行时，检查应用和工具的签名、时间戳及团队一致性。仅提交签名后的应用压缩包给 Apple 公证。等到 Accepted 后，在应用上附加并验证票据，执行 Gatekeeper 评估，再压缩为最终 ZIP。两个架构都通过才复制到 `release`。若被拒，使用 `xcrun notarytool history --keychain-profile guangyu-notary` 查询提交记录，按 [Apple 公证说明](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) 获取日志，修复后重新构建。不要对已公证的应用覆盖签名。
+脚本在系统临时目录中构建应用，避免同步目录写入 Finder 元数据干扰签名验证。请预留足够的本机临时空间。脚本依次为 Apple 芯片和 Intel 编译人物识别工具，启用强化运行时，检查应用和工具的签名、时间戳及团队一致性。仅提交签名后的应用压缩包给 Apple 公证。等到 Accepted 后，在应用上附加并验证票据，执行 Gatekeeper 评估，再压缩为最终 ZIP。脚本会重新解压 ZIP，复验签名、票据和 Gatekeeper。两个架构都通过才复制到 `release`。若被拒，使用 `xcrun notarytool history --keychain-profile guangyu-notary` 查询提交记录，按 [Apple 公证说明](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) 获取日志，修复后重新构建。不要对已公证的应用覆盖签名。
 
 ### Windows 正式发布
 
