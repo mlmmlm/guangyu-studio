@@ -2,7 +2,7 @@
 
 面向摄影与人像后期的桌面工作台，支持选片、局部修复、面部与肤质调整、预设、调色和批量导出。内置五项离线识别模型，按需连接 FLUX.2。
 
-[官方网站](https://mlmmlm.github.io/guangyu-studio/) · [最新正式版与校验文件](https://github.com/mlmmlm/guangyu-studio/releases/latest) · [部署与发版](DEPLOYMENT.md) · [FLUX.2 服务端](server/README.md)
+[官方网站](https://mlmmlm.github.io/guangyu-studio/) · [最新正式版与校验文件](https://github.com/mlmmlm/guangyu-studio/releases/latest) · [部署与发版](DEPLOYMENT.md) · [Cloudflare 接入教程](DEPLOYMENT.md#cloudflare) · [正式签名与公证](DEPLOYMENT.md#正式签名与公证) · [FLUX.2 服务端](server/README.md)
 
 ## 安装桌面版
 
@@ -25,7 +25,7 @@ V21 起，首页有「软件更新」，AI 设置内也有同名标签。默认�
 
 - 人脸、人物分割、头发、姿态和手部模型随软件安装。识别优先在后台工作线程运行，必要时切换至本机兼容模式。Mac 的补充人物检测使用系统 Vision 框架。
 - 在「FLUX.2 设置 → 本机运行」选择可信的 Apple 芯片 MLX 环境目录 GuangyuAI-v8，或已有运行环境配套的 klein 权重目录。可使用外置盘，恢复默认路径不会删除文件。应用会执行所选环境中的 Python，请确认其来源。Windows 或 Linux 的 NVIDIA 服务可用 python serve.py --desktop 读取光屿中指定的 Diffusers 文件夹，更改后重启服务。
-- Cloudflare 模式需要账户 ID 和仅授权 Workers AI 的令牌。自建服务器使用 HTTPS 和每台设备独立的密钥。凭据经系统安全存储加密后保存在本机。连接失败不会自动改投其他服务。云端生成会上传选区或整图参考预览和提示词，连接测试使用内置图形。请核对服务商套餐和额度，光屿的本机请求计数不代表账户余额。
+- 公开安装包不预设 Cloudflare 账户。仅在需要的设备上按[接入教程](DEPLOYMENT.md#cloudflare)填写自己的账户 ID 和仅授权 Workers AI 的令牌。自建服务器使用 HTTPS 和每台设备独立的密钥。凭据经系统安全存储加密后保存在本机。连接失败不会自动改投其他服务。云端生成会上传选区或整图参考预览和提示词，连接测试使用内置图形。请核对服务商套餐和额度，光屿的本机请求计数不代表账户余额。
 - 祛路人先识别人物并区分保留对象和待去除对象。请在生成前核对选区，可手动加减。细小、遮挡或逆光人物可能漏检。修复与重绘结果需人工检查。
 
 ## 开发入口
