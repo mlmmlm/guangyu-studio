@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/release-privacy.yml', 'scripts/check-privacy.cjs', 'scripts/check-release.sh']
+    paths: ['.github/workflows/release-privacy.yml', 'scripts/check-privacy.cjs', 'scripts/check-release.sh', 'scripts/build-signed.cjs', 'package.json', 'tests/privacy.test.cjs', 'tests/cloud-ai.test.cjs']
   release:
     types: [published]
 permissions:
@@ -19,8 +19,13 @@ jobs:
           persist-credentials: false
       - name: Check tracked files and reachable history
         run: node scripts/check-privacy.cjs --history
-      - name: Test cloud profile isolation and privacy filters offline
-        run: node --test tests/cloud-ai.test.cjs tests/privacy.test.cjs
+      - name: Validate packaging scripts and model integrity
+        run: |
+          bash -n scripts/check-release.sh
+          node --check scripts/build-signed.cjs
+          node desktop/cloud-bundle.cjs
+      - name: Run offline tests including cloud profile isolation
+        run: node --test tests/*.test.cjs
       - name: Check public downloads against GitHub digests
         shell: bash
         run: |
