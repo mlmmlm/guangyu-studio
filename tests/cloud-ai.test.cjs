@@ -70,3 +70,17 @@ test('starting the offline editor does not access the keychain or send a request
   assert.equal(reads,1);assert.equal(cloud.status().locked,true);
   assert.equal(cloud.enabled(),false);
 });
+
+test('a second user profile cannot reuse the first profile’s Cloudflare settings',async t=>{
+  const owner=fixture(t), fresh=fixture(t);
+  await createCloud(owner).connect(cred);
+  let requests=0;
+  const isolated=createCloud({...fresh,request:async()=>{requests++;throw Error('Unexpected request')}});
+  assert.equal(isolated.enabled(),false);
+  assert.equal(isolated.status().remaining,85);
+  await assert.rejects(isolated.connect(),/账户 ID/);
+  await assert.rejects(isolated.edit(Buffer.from('sample'),'edit',1),/配置云端/);
+  assert.equal(requests,0);
+  assert.deepEqual(fs.readdirSync(fresh.dir),[]);
+  assert.equal(createCloud(owner).enabled(),true);
+});

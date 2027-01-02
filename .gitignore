@@ -15,3 +15,28 @@ ios/App/App/config.xml
 *.log
 
 /desktop/bin/
+
+# Device-only credentials, preferences and temporary writes
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.wrangler/
+.guangyu/
+guangyu-cloud-v1.bin*
+guangyu-cloud-usage.json*
+guangyu-server.bin*
+guangyu-loopback.bin*
+guangyu-mode.json*
+guangyu-mlx.json*
+cloud-credentials.*
+cloud-secrets.*
+cloudflare.local.*
+*.pfx
+*.p12
+*.p8
+*.pem
+*.key
+*.keychain*
+*.mobileprovision
